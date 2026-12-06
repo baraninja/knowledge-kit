@@ -17,7 +17,7 @@ uv run playwright install chromium
 ```sh
 cd engine
 uv run --group browser pytest      # motor, MCP över stdio och granskningswebben i Chromium
-node --test tests/js               # webbappens datumregler mot samma testfall som Python
+node --test "tests/js/*.test.mjs"               # webbappens datumregler mot samma testfall som Python
 uvx ruff check .
 ```
 

@@ -22,5 +22,5 @@ jobs:
       - run: uv sync --group browser
       - run: uv run playwright install --with-deps chromium
       - run: uv run --group browser pytest -q
-      - run: node --test tests/js
+      - run: node --test "tests/js/*.test.mjs"
       - run: uvx ruff check .

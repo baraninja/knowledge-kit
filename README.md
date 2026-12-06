@@ -64,7 +64,7 @@ Mer finns i `engine/README.md`, `engine/docs/mcp.md`, `engine/docs/review-web.md
 ## Tester
 
 ```sh
-cd engine && uv run --group browser pytest && node --test tests/js
+cd engine && uv run --group browser pytest && node --test "tests/js/*.test.mjs"
 uv run --project engine --group browser python scripts/e2e_review_cycle.py <paket> <uppgifts-id> <arbetskatalog>
 ```
 
