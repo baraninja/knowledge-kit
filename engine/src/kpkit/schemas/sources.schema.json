@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://knowledge-kit.local/schemas/1.0/sources.schema.json",
+  "title": "Source register (sources.yaml)",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["id", "publisher", "title", "url", "kind", "accessed_on"],
+    "properties": {
+      "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "Stable source id. Keep it when the page moves; change url instead."},
+      "publisher": {"type": "string", "minLength": 1},
+      "title": {"type": "string", "minLength": 1},
+      "url": {"type": "string", "format": "uri"},
+      "kind": {"enum": ["web_page", "legislation", "statistics", "dataset", "api", "document", "other"]},
+      "edition": {"type": "string", "description": "Version, year, SFS amendment or similar that identifies what was read."},
+      "accessed_on": {"$ref": "#/$defs/date"},
+      "review_by": {"$ref": "#/$defs/date"},
+      "notes": {"type": "string", "description": "Working note for maintainers."}
+    }
+  },
+  "$defs": {"date": {"type": "string", "format": "date"}}
+}

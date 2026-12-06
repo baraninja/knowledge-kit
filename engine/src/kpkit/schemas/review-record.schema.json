@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://knowledge-kit.local/schemas/1.0/review-record.schema.json",
+  "title": "One human review of one version of a fact (reviews/<fact-id>/<review-id>.json). Records are only added, never changed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "review_id", "fact_id", "fingerprint", "verdict", "comment", "reviewer", "reviewed_at", "release_id", "imported_on"],
+  "properties": {
+    "format": {"const": "knowledge-review-record"},
+    "review_id": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+    "fact_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+    "fingerprint": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+    "verdict": {"enum": ["correct", "wrong", "unclear"]},
+    "comment": {"type": "string"},
+    "reviewer": {"type": "string", "minLength": 1},
+    "reviewed_at": {"type": "string", "minLength": 10},
+    "release_id": {"type": "string"},
+    "imported_on": {"type": "string", "format": "date"}
+  }
+}

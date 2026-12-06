@@ -1,0 +1,55 @@
+id: allmanna-helgdagar
+title: Allmänna helgdagar i Sverige
+purpose: Visa vilka dagar som är allmänna helgdagar enligt svensk lag och hur datumen bestäms.
+audience:
+  - Den som behöver avgöra om en dag är allmän helgdag, till exempel vid beräkning av frister.
+language: sv
+timezone: Europe/Stockholm
+schema_version: "1.0"
+template_version: "0.1.0"
+engine: ">=0.1,<0.2"
+coverage:
+  questions:
+    - Vilka dagar är allmänna helgdagar i Sverige?
+    - Hur bestäms datumet för påskdagen och de rörliga helgdagarna?
+    - När infaller midsommardagen och alla helgons dag?
+  in_scope:
+    - Allmänna helgdagar enligt lagen (1989:253) om allmänna helgdagar.
+  out_of_scope:
+    - topic: Helgdagsaftnar och klämdagar i kollektivavtal och anställningsvillkor
+      refer_to:
+        name: Det kollektivavtal som gäller på arbetsplatsen
+    - topic: Hur frister förlängs när sista dagen är en helgdag
+      refer_to:
+        name: Lagen (1930:173) om beräkning av lagstadgad tid
+        url: https://www.riksdagen.se/sv/dokument-och-lagar/dokument/svensk-forfattningssamling/lag-1930173-om-berakning-av-lagstadgad-tid_sfs-1930-173/
+  refer_to:
+    - name: Sveriges riksdag – Svensk författningssamling
+      url: https://www.riksdagen.se/sv/dokument-och-lagar/
+topics:
+  - id: helgdagar
+    label: Vilka dagar som är helgdagar
+  - id: datum
+    label: Hur datumen bestäms
+fact_types:
+  rule:
+    label: Regel
+    description: Vad lagen säger, med lagrum.
+  date_rule:
+    label: Datumregel
+    description: Hur en helgdags datum bestäms.
+    value_required: true
+    value_schema:
+      type: object
+      additionalProperties: false
+      required: [holiday, rule]
+      properties:
+        holiday: {type: string}
+        rule: {enum: [fixed_date, weekday_in_window, relative_to_easter, computed]}
+        month: {type: integer, minimum: 1, maximum: 12}
+        day: {type: integer, minimum: 1, maximum: 31}
+        weekday: {enum: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]}
+        window: {type: string, description: "Period i formen MM-DD/MM-DD"}
+        offset_days: {type: integer, description: "Dagar efter påskdagen"}
+review_policy:
+  default_review_interval_days: 365

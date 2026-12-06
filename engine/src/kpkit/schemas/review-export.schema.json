@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://knowledge-kit.local/schemas/1.0/review-export.schema.json",
+  "title": "Reviews exported from the review web app, read by `kp review import`",
+  "type": "object",
+  "required": ["format", "format_version", "package_id", "release_id", "reviewer", "exported_at", "items"],
+  "properties": {
+    "format": {"const": "knowledge-review-export"},
+    "format_version": {"const": "1.0"},
+    "package_id": {"type": "string"},
+    "release_id": {"type": "string"},
+    "reviewer": {"type": "string", "minLength": 1},
+    "exported_at": {"type": "string"},
+    "items": {"type": "array", "items": {
+      "type": "object", "required": ["fact_id", "fingerprint", "verdict", "reviewed_at"],
+      "properties": {
+        "fact_id": {"type": "string"},
+        "fingerprint": {"type": "string"},
+        "verdict": {"enum": ["correct", "wrong", "unclear"]},
+        "comment": {"type": "string"},
+        "reviewed_at": {"type": "string", "minLength": 10}
+      }}}
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "description": "Shared cases for needs_recheck(review_by, today) and validity(valid_from, valid_to, today). Run by the Python tests and by the review web app's tests, so both give the same answer.",
+  "needs_recheck": [
+    {"review_by": null, "today": "2026-12-06", "expected": false},
+    {"review_by": "2026-12-06", "today": "2026-12-06", "expected": false},
+    {"review_by": "2026-12-05", "today": "2026-12-06", "expected": true},
+    {"review_by": "2027-01-01", "today": "2026-12-31", "expected": false},
+    {"review_by": "2024-02-29", "today": "2024-03-01", "expected": true}
+  ],
+  "validity": [
+    {"valid_from": null, "valid_to": null, "today": "2026-12-06", "expected": "unbounded"},
+    {"valid_from": "2027-01-01", "valid_to": null, "today": "2026-12-31", "expected": "not_yet_valid"},
+    {"valid_from": "2027-01-01", "valid_to": null, "today": "2027-01-01", "expected": "valid"},
+    {"valid_from": null, "valid_to": "2026-12-31", "today": "2026-12-31", "expected": "valid"},
+    {"valid_from": null, "valid_to": "2026-12-31", "today": "2027-01-01", "expected": "expired"},
+    {"valid_from": "2025-01-01", "valid_to": "2025-12-31", "today": "2026-06-01", "expected": "expired"}
+  ]
+}

@@ -1,0 +1,6 @@
+- id: oq-aftnar-avtal
+  question: Ska paketet utvidgas till hur helgdagsaftnar behandlas i de vanligaste kollektivavtalen?
+  status: open
+  facts: [helgdagar-aftnar]
+  raised_on: 2026-12-06
+  note: Kräver avtalstexter som källor; ligger utanför paketets nuvarande avgränsning.

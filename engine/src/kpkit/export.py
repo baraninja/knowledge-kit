@@ -1,0 +1,113 @@
+"""The versioned JSON export that the MCP server and the review web app read.
+
+`kp build` validates first and writes nothing if validation fails. Everything that does not depend on
+today's date is worked out here: fingerprint, human review state and history, combined status and the
+effective review date. Whether a review date has passed, and whether a fact is in force, are decided
+by the reader at the time of reading, so an export built today still answers correctly next year.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+from pathlib import Path
+from typing import Any
+
+from . import EXPORT_FORMAT, EXPORT_FORMAT_VERSION, __version__
+from .loader import Package
+from .rules import fingerprint, labels, release_id, review_by_effective, review_state, status
+from .validate import Report, validate_package
+
+DEFAULT_OUT = Path("dist") / "knowledge-export.json"
+
+
+class ValidationFailed(Exception):
+    def __init__(self, report: Report):
+        super().__init__(f"valideringen misslyckades med {len(report.errors)} fel")
+        self.report = report
+
+
+def _history_entry(r: dict[str, Any], current_fp: str) -> dict[str, Any]:
+    return {k: r.get(k) for k in ("review_id", "verdict", "comment", "reviewer", "reviewed_at", "release_id", "imported_on")} | {
+        "fingerprint": r.get("fingerprint"), "concerns_current_version": r.get("fingerprint") == current_fp}
+
+
+def fact_entry(pkg: Package, fid: str, records: list[dict[str, Any]]) -> dict[str, Any]:
+    fact = pkg.facts[fid]
+    sources = pkg.source_index()
+    d = fact.data
+    fp = fingerprint(fact, sources)
+    rs = review_state(fid, fp, records)
+    conflicts = [c["id"] for c in pkg.conflicts if fid in (c.get("facts") or [])]
+    questions = [q["id"] for q in pkg.open_questions if fid in (q.get("facts") or [])]
+    return {
+        "id": fid,
+        "type": d["type"],
+        "title": d["title"],
+        "topics": d["topics"],
+        "statement": fact.statement,
+        "value": d.get("value"),
+        "citations": d["citations"],
+        "check": d["check"],
+        "review_by": d.get("review_by"),
+        "review_by_effective": review_by_effective(d, sources),
+        "valid_from": d.get("valid_from"),
+        "valid_to": d.get("valid_to"),
+        "related": d.get("related") or [],
+        "fingerprint": fp,
+        "review": {
+            "state": rs["state"],
+            "human_approved": rs["human_approved"],
+            "needs_rereview": rs["needs_rereview"],
+            "latest": _history_entry(rs["latest"], fp) if rs["latest"] else None,
+            "history": [_history_entry(r, fp) for r in rs["history"]],
+        },
+        "status": status(d["check"]["status"], rs["state"]),
+        "conflicts": conflicts,
+        "open_questions": questions,
+        "file": pkg.rel(fact.path),
+    }
+
+
+def build_export(pkg: Package, today: dt.date, built_at: str | None = None) -> dict[str, Any]:
+    rep = validate_package(pkg, today)
+    if not rep.ok:
+        raise ValidationFailed(rep)
+    m = pkg.manifest
+    records = [r.data for r in pkg.reviews]
+    facts = [fact_entry(pkg, fid, records) for fid in sorted(pkg.facts)]
+    counts: dict[str, int] = {}
+    for f in facts:
+        counts[f["status"]] = counts.get(f["status"], 0) + 1
+    rid = release_id(pkg)
+    return {
+        "format": EXPORT_FORMAT,
+        "format_version": EXPORT_FORMAT_VERSION,
+        "release_id": rid,
+        "built_at": built_at or dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat(),
+        "engine_version": __version__,
+        "package": {k: m.get(k) for k in ("id", "title", "purpose", "audience", "language", "timezone", "owner",
+                                          "schema_version", "template_version", "engine", "coverage", "topics",
+                                          "fact_types", "review_policy") if k in m},
+        "labels": labels(m["language"]),
+        "summary": {
+            "facts": len(facts),
+            "by_status": dict(sorted(counts.items())),
+            "needs_rereview": sum(1 for f in facts if f["review"]["needs_rereview"]),
+            "open_questions": sum(1 for q in pkg.open_questions if q.get("status") == "open"),
+            "conflicts_unresolved": sum(1 for c in pkg.conflicts if c["resolution"]["status"] == "open"),
+            "sources": len(pkg.sources),
+        },
+        "sources": pkg.sources,
+        "facts": facts,
+        "open_questions": pkg.open_questions,
+        "conflicts": pkg.conflicts,
+        "warnings": rep.warnings,
+    }
+
+
+def write_export(export: dict[str, Any], out: Path) -> None:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(out.suffix + ".tmp")
+    tmp.write_text(json.dumps(export, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    tmp.replace(out)  # readers (the MCP server) never see a half-written file

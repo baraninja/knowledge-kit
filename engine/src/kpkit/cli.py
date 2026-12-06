@@ -1,0 +1,205 @@
+"""`kp`: validate, build, inspect and import reviews for a knowledge package. Works offline."""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import sys
+from pathlib import Path
+
+from . import __version__
+from .export import DEFAULT_OUT, ValidationFailed, build_export, write_export
+from .loader import PackageNotFound, find_package_root, load_package
+from .reviews import import_reviews, render_import
+from .rules import fingerprint, labels, needs_recheck, review_by_effective, review_state, status, today_in, validity
+from .validate import validate_package
+
+
+def _today(args: argparse.Namespace, tz: str | None) -> dt.date:
+    return dt.date.fromisoformat(args.today) if getattr(args, "today", None) else today_in(tz)
+
+
+def _load(args: argparse.Namespace):
+    root = find_package_root(Path(args.package) if args.package else None)
+    pkg = load_package(root)
+    return pkg, _today(args, pkg.manifest.get("timezone") if isinstance(pkg.manifest, dict) else None)
+
+
+def _print_report(rep, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(rep.as_dict(), ensure_ascii=False, indent=1))
+        return
+    for e in rep.errors:
+        print(f"FEL: {e}")
+    for w in rep.warnings:
+        print(f"varning: {w}")
+    print("Valideringen gick igenom." if rep.ok else f"Valideringen misslyckades: {len(rep.errors)} fel.")
+
+
+def cmd_validate(args) -> int:
+    pkg, today = _load(args)
+    rep = validate_package(pkg, today)
+    _print_report(rep, args.json)
+    return 0 if rep.ok else 1
+
+
+def cmd_build(args) -> int:
+    pkg, today = _load(args)
+    try:
+        export = build_export(pkg, today)
+    except ValidationFailed as exc:
+        _print_report(exc.report, False)
+        print("Ingen export skrevs.")
+        return 1
+    out = Path(args.out) if args.out else pkg.root / DEFAULT_OUT
+    write_export(export, out)
+    s = export["summary"]
+    print(f"Utgåva {export['release_id']} av {pkg.id}: {s['facts']} uppgifter, {s['sources']} källor -> {out}")
+    for k, n in s["by_status"].items():
+        print(f"  {labels(pkg.manifest['language'])['status'][k]}: {n}")
+    if s["needs_rereview"]:
+        print(f"  Behöver granskas igen efter ändring: {s['needs_rereview']}")
+    if export["warnings"]:
+        print(f"{len(export['warnings'])} varningar (kör `kp validate` för att se dem).")
+    return 0
+
+
+def _fact_rows(pkg, today):
+    sources = pkg.source_index()
+    records = [r.data for r in pkg.reviews]
+    for fid, fact in sorted(pkg.facts.items()):
+        fp = fingerprint(fact, sources)
+        rs = review_state(fid, fp, records)
+        rb = review_by_effective(fact.data, sources)
+        yield fid, fact, fp, rs, rb, needs_recheck(rb, today)
+
+
+def cmd_status(args) -> int:
+    pkg, today = _load(args)
+    rep = validate_package(pkg, today)
+    if not rep.ok:
+        _print_report(rep, False)
+        return 1
+    lab = labels(pkg.manifest["language"])
+    m = pkg.manifest
+    print(f"{m['title']} ({pkg.id}), mallversion {m['template_version']}, dag {today}")
+    print(f"Syfte: {m['purpose']}")
+    print("\nFrågor paketet ska kunna besvara:")
+    for q in m["coverage"]["questions"]:
+        print(f"  - {q}")
+    rows = list(_fact_rows(pkg, today))
+    by: dict[str, list[str]] = {}
+    for fid, fact, fp, rs, rb, rc in rows:
+        by.setdefault(status(fact.data["check"]["status"], rs["state"]), []).append(fid)
+    print(f"\nUppgifter: {len(rows)}")
+    for k, ids in sorted(by.items()):
+        print(f"  {lab['status'][k]} ({len(ids)}): {', '.join(ids)}")
+    rere = [r[0] for r in rows if r[3]["needs_rereview"]]
+    stale = [f"{r[0]} ({r[4]})" for r in rows if r[5]]
+    print(f"\nBehöver granskas igen efter ändring: {', '.join(rere) or 'inga'}")
+    print(f"Granskningsdatum passerat: {', '.join(stale) or 'inga'}")
+    oq = [q for q in pkg.open_questions if q["status"] == "open"]
+    print(f"\nÖppna frågor ({len(oq)}):")
+    for q in oq:
+        print(f"  - {q['id']}: {q['question']}")
+    print(f"Källkonflikter ({len(pkg.conflicts)}):")
+    for c in pkg.conflicts:
+        print(f"  - {c['id']} [{c['resolution']['status']}]: {c['subject']}")
+    return 0
+
+
+def cmd_show(args) -> int:
+    pkg, today = _load(args)
+    fact = pkg.facts.get(args.fact_id)
+    if fact is None:
+        print(f"Okänt uppgifts-ID: {args.fact_id}", file=sys.stderr)
+        return 2
+    lab = labels(pkg.manifest.get("language", "sv"))
+    sources = pkg.source_index()
+    d = fact.data
+    fp = fingerprint(fact, sources)
+    rs = review_state(d["id"], fp, [r.data for r in pkg.reviews])
+    rb = review_by_effective(d, sources)
+    print(f"{d['id']} – {d['title']} [{d['type']}]")
+    print(f"\n{fact.statement}\n")
+    if "value" in d:
+        print("Värde: " + json.dumps(d["value"], ensure_ascii=False))
+    print("Källor:")
+    for c in d["citations"]:
+        s = sources.get(c["source"], {})
+        print(f"  - [{c['source']}] {s.get('publisher')}: {s.get('title')} – {c['locator']['kind']} {c['locator']['value']}\n    {s.get('url')}")
+        if c.get("quote"):
+            print(f"    \"{c['quote']}\"")
+    print(f"Status: {lab['status'][status(d['check']['status'], rs['state'])]}")
+    print(f"Källkontroll: {d['check']['status']} av {d['check']['checked_by']} {d['check']['checked_on']}"
+          + (f" – {d['check']['note']}" if d['check'].get('note') else ""))
+    print(f"Mänsklig granskning: {lab['review'][rs['state']]}")
+    for r in rs["history"]:
+        cur = "aktuell version" if r["fingerprint"] == fp else "tidigare version"
+        print(f"  - {r['reviewed_at'][:10]} {r['reviewer']}: {lab['verdict'][r['verdict']]} ({cur})" + (f" – {r['comment']}" if r['comment'] else ""))
+    print(f"Granskas igen senast: {rb or 'ej angivet'}" + (f" – {lab['needs_recheck']}" if needs_recheck(rb, today) else ""))
+    print(f"Giltighet: {lab['validity'][validity(d, today)]}")
+    print(f"Fingeravtryck: {fp}")
+    return 0
+
+
+def cmd_review_import(args) -> int:
+    pkg, today = _load(args)
+    try:
+        export = json.loads(Path(args.file).read_text(encoding="utf-8"))
+        report = import_reviews(pkg, export, today, apply=args.apply)
+    except (ValueError, json.JSONDecodeError) as exc:
+        print(f"FEL: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False, indent=1))
+    else:
+        print(render_import(report, args.apply), end="")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="kp", description="Verktyg för källbelagda kunskapspaket (fungerar offline).")
+    p.add_argument("--version", action="version", version=f"kp {__version__}")
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("-C", "--package", help="Paketets mapp (standard: närmaste mapp uppåt med knowledge-package.yaml)")
+    common.add_argument("--today", help="Räkna som om dagens datum vore ÅÅÅÅ-MM-DD (för test)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("validate", parents=[common], help="Validera schema, ID:n, hänvisningar och datum")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_validate)
+
+    s = sub.add_parser("build", parents=[common], help="Validera och skriv den versionsmärkta JSON-exporten")
+    s.add_argument("--out", help=f"Utfil (standard: {DEFAULT_OUT})")
+    s.set_defaults(func=cmd_build)
+
+    s = sub.add_parser("status", parents=[common], help="Täckning, granskningsläge, öppna frågor och källkonflikter")
+    s.set_defaults(func=cmd_status)
+
+    s = sub.add_parser("show", parents=[common], help="Visa en uppgift med källor och granskningshistorik")
+    s.add_argument("fact_id")
+    s.set_defaults(func=cmd_show)
+
+    r = sub.add_parser("review", help="Mänsklig granskning")
+    rs = r.add_subparsers(dest="review_cmd", required=True)
+    s = rs.add_parser("import", parents=[common], help="Läs in en export från granskningswebben (torrkörning utan --apply)")
+    s.add_argument("file")
+    s.add_argument("--apply", action="store_true", help="Skriv de nya granskningsposterna till reviews/")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_review_import)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return args.func(args)
+    except PackageNotFound as exc:
+        print(f"FEL: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
