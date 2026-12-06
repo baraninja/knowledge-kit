@@ -11,7 +11,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-mcp = ["mcp>=1.2"]
+mcp = ["mcp>=2.3,<3"]
 
 [project.scripts]
 kp = "kpkit.cli:main"

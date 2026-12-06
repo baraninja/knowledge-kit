@@ -159,6 +159,55 @@ def cmd_review_import(args) -> int:
     return 0
 
 
+def _export_path(args, root: Path) -> Path:
+    return Path(args.export).resolve() if getattr(args, "export", None) else root / DEFAULT_OUT
+
+
+def cmd_mcp(args) -> int:
+    from .mcp_server import ExportError, run
+    root = find_package_root(Path(args.package) if args.package else None)
+    try:
+        run(_export_path(args, root))
+    except ExportError as exc:
+        print(f"FEL: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def cmd_mcp_config(args) -> int:
+    from .mcp_setup import merge_config, server_entry
+    pkg = load_package(find_package_root(Path(args.package) if args.package else None))
+    entry = server_entry(pkg.root, Path(args.export) if args.export else None)
+    target = Path(args.config).resolve() if args.config else pkg.root / ".mcp.json"
+    res = merge_config(target, args.name or f"kp-{pkg.id}", entry, write=args.write, force=args.force)
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=1))
+        return 0 if res["state"] != "differs" else 3
+    msg = {"unchanged": "finns redan med samma inställningar – ingen ändring",
+           "added": "läggs till" if not args.write else "har lagts till",
+           "updated": "skrivs över (--force)" if not args.write else "har skrivits över (--force)",
+           "differs": "finns redan men skiljer sig (kanske ändrad för hand) – lämnas orörd; använd --force för att skriva över"}
+    print(f"MCP-servern {res['name']!r} i {res['path']}: {msg[res['state']]}")
+    print(json.dumps({res["name"]: entry}, ensure_ascii=False, indent=2))
+    if not args.write and res["state"] in ("added", "updated"):
+        print("Torrkörning – kör med --write för att skriva filen.")
+    return 0 if res["state"] != "differs" else 3
+
+
+def cmd_mcp_check(args) -> int:
+    from .mcp_setup import check, server_entry
+    root = find_package_root(Path(args.package) if args.package else None)
+    try:
+        res = check(server_entry(root, Path(args.export) if args.export else None), args.fact, args.query)
+    except Exception as exc:  # noqa: BLE001 – show whatever stopped the server or the call
+        print(f"FEL: MCP-anropet misslyckades: {exc!r}", file=sys.stderr)
+        return 1
+    print(json.dumps(res, ensure_ascii=False, indent=1))
+    ok = res["unknown_id_is_error"] and res["empty_search_has_note"] and {"search_facts", "get_fact", "get_source"} <= set(res["tools"])
+    print("MCP-servern svarar som den ska." if ok else "MCP-servern svarade, men något avvek – se ovan.")
+    return 0 if ok else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="kp", description="Verktyg för källbelagda kunskapspaket (fungerar offline).")
     p.add_argument("--version", action="version", version=f"kp {__version__}")
@@ -189,6 +238,22 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--apply", action="store_true", help="Skriv de nya granskningsposterna till reviews/")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_review_import)
+
+    mcp_common = argparse.ArgumentParser(add_help=False, parents=[common])
+    mcp_common.add_argument("--export", help=f"Exportfil (standard: <paket>/{DEFAULT_OUT})")
+    s = sub.add_parser("mcp", parents=[mcp_common], help="Starta den skrivskyddade MCP-servern (stdio) över paketets export")
+    s.set_defaults(func=cmd_mcp)
+    s = sub.add_parser("mcp-config", parents=[mcp_common], help="Lägg till MCP-servern i en .mcp.json (torrkörning utan --write)")
+    s.add_argument("--config", help="Konfigurationsfil (standard: <paket>/.mcp.json)")
+    s.add_argument("--name", help="Serverns namn i konfigurationen (standard: kp-<paket-id>)")
+    s.add_argument("--write", action="store_true", help="Skriv filen")
+    s.add_argument("--force", action="store_true", help="Skriv över en befintlig post med samma namn som skiljer sig")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_mcp_config)
+    s = sub.add_parser("mcp-check", parents=[mcp_common], help="Starta servern och gör riktiga MCP-anrop mot den")
+    s.add_argument("--fact", help="Uppgifts-ID att hämta (standard: första träffen)")
+    s.add_argument("--query", default="", help="Sökfråga att prova")
+    s.set_defaults(func=cmd_mcp_check)
     return p
 
 
