@@ -1,6 +1,6 @@
 ---
-name: {{package_id}}
-description: {{title}}. Källbelagd vägledning för {{audience}}. Svarar med uppgifts-ID och källor ur kunskapspaketet {{package_id}} och hänvisar vidare när underlaget inte räcker.
+name: "{{package_id}}"
+description: "{{title}}. Källbelagd vägledning för {{audience}}. Svarar med uppgifts-ID och källor ur kunskapspaketet {{package_id}} och hänvisar vidare när underlaget inte räcker."
 when_to_use: "{{trigger_phrases}}"
 allowed-tools: Bash(kp *) Read
 ---

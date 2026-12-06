@@ -109,8 +109,9 @@ Håll underlaget avgränsat. Det är bättre att ha få och väl belagda uppgift
 
 Skriv `<målkatalog>/.claude/skills/<id>/SKILL.md` från mallen
 [`${CLAUDE_SKILL_DIR}/assets/topic-skill.md`](assets/topic-skill.md) och ersätt platshållarna
-`{{…}}`. Ämnesskillen ska **inte** ha `disable-model-invocation`, eftersom den ska kunna väljas
-automatiskt för frågor i ämnet. Finns filen redan lämnar du den orörd och säger det.
+`{{…}}`. Värdena i frontmatter står inom dubbla citattecken. Skriv därför `\"` för ett
+citattecken och `\\` för ett omvänt snedstreck i ett värde. Ämnesskillen ska **inte** ha
+`disable-model-invocation`, eftersom den ska kunna väljas automatiskt för frågor i ämnet. Finns filen redan lämnar du den orörd och säger det.
 
 Claude Code skyddar `.claude/`, så skrivningen kräver att användaren godkänner den. Det är avsiktligt,
 eftersom filen installerar en skill. Försök inte ta dig runt spärren på något annat sätt. Om
