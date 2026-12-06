@@ -84,7 +84,7 @@ def build_export(pkg: Package, today: dt.date, built_at: str | None = None) -> d
         "format": EXPORT_FORMAT,
         "format_version": EXPORT_FORMAT_VERSION,
         "release_id": rid,
-        "built_at": built_at or dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat(),
+        "built_at": built_at or dt.datetime.now(dt.UTC).replace(microsecond=0).isoformat(),
         "engine_version": __version__,
         "package": {k: m.get(k) for k in ("id", "title", "purpose", "audience", "language", "timezone", "owner",
                                           "schema_version", "template_version", "engine", "coverage", "topics",

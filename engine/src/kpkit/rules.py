@@ -10,7 +10,8 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from .loader import Fact, Package
@@ -56,7 +57,7 @@ def today_in(tz: str | None) -> dt.date:
 
 
 def review_by_effective(fact: dict[str, Any], sources: dict[str, dict[str, Any]]) -> str | None:
-    """The fact's own review_by, else the earliest review_by among the sources it cites (as in Legal Pathways)."""
+    """The fact's own review_by, else the earliest review_by among the sources it cites."""
     if fact.get("review_by"):
         return fact["review_by"]
     dates = sorted(sources[c["source"]]["review_by"] for c in fact.get("citations") or []

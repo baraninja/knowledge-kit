@@ -24,14 +24,24 @@ def git_template(tmp_path):
     (t / "knowledge-package.yaml").write_text((Path(__file__).parent / "fixtures" / "helgdagar" / "knowledge-package.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     (t / "sources.yaml").write_text("[]\n", encoding="utf-8")
     (t / "TEMPLATE_VERSION").write_text("0.1.0\n", encoding="utf-8")
+    (t / "LICENSE").write_text("mallens licens", encoding="utf-8")
     (t / "examples").mkdir()
     (t / "examples" / "x.md").write_text("exempel", encoding="utf-8")
-    run = lambda *a: subprocess.run(["git", "-C", str(t), *a], check=True, capture_output=True)
-    run("init", "-q"); run("add", "-A"); run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "v1")
+
+    def run(*a):
+        subprocess.run(["git", "-C", str(t), *a], check=True, capture_output=True)
+
+    def commit(msg):
+        run("add", "-A")
+        run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", msg)
+
+    run("init", "-q")
+    commit("v1")
     run("tag", "v0.1.0")
     (t / "TEMPLATE_VERSION").write_text("0.2.0\n", encoding="utf-8")
     (t / "NEW.md").write_text("ny", encoding="utf-8")
-    run("add", "-A"); run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "v2"); run("tag", "v0.2.0")
+    commit("v2")
+    run("tag", "v0.2.0")
     (t / "UNCOMMITTED.md").write_text("ska inte följa med", encoding="utf-8")
     return t
 
@@ -44,6 +54,7 @@ def test_new_from_tag(git_template, tmp_path):
     assert m["id"] == "mitt-paket" and m["title"] == "Mitt paket" and m["template_version"] == "0.1.0"
     assert m["template_source"]["ref"] == "v0.1.0" and len(m["template_source"]["commit"]) == 40
     assert not (a / "examples").exists() and not (a / "NEW.md").exists() and not (a / "TEMPLATE_VERSION").exists()
+    assert not (a / "LICENSE").exists()  # the template's licence does not follow into a package
 
 
 def test_new_defaults_to_newest_tag_and_ignores_uncommitted(git_template, tmp_path):
@@ -95,6 +106,7 @@ def test_search_cli(tmp_path, capsys):
 
 def test_review_web_check(tmp_path):
     import shutil
+
     from kpkit.review_web_server import check
     shutil.copytree(Path(__file__).parent / "fixtures" / "helgdagar", tmp_path / "p")
     assert main(["build", "-C", str(tmp_path / "p"), "--today", "2026-12-06"]) == 0

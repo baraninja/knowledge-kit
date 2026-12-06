@@ -1,0 +1,26 @@
+name: Tester
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: uv sync --group browser
+      - run: uv run playwright install --with-deps chromium
+      - run: uv run --group browser pytest -q
+      - run: node --test tests/js
+      - run: uvx ruff check .

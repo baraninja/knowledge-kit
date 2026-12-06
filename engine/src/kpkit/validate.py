@@ -12,8 +12,8 @@ from packaging.version import Version
 
 from . import SCHEMA_VERSION, __version__
 from .loader import Package, load_schema
-from .rules import needs_recheck, parse_date, review_by_effective
 from .reviews import record_id
+from .rules import needs_recheck, parse_date, review_by_effective
 
 
 @dataclass
@@ -98,7 +98,7 @@ def validate_package(pkg: Package, today: dt.date) -> Report:
     # Facts
     fv = _validator("fact.schema.json")
     cited_sources: set[str] = set()
-    for key, fact in sorted(pkg.facts.items()):
+    for _key, fact in sorted(pkg.facts.items()):
         name = pkg.rel(fact.path)
         d = fact.data
         if not _schema(fv, d, name, rep):

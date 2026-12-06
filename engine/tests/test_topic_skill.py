@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import yaml
+
 from kpkit.loader import parse_frontmatter
 
 TEMPLATE = Path(__file__).resolve().parents[2] / "skills" / "create-knowledge-package" / "assets" / "topic-skill.md"

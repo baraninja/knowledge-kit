@@ -19,7 +19,8 @@ from typing import Any
 from .loader import MANIFEST
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "knowledge-kit" / "config.json"
-EXCLUDE = {".git", "examples", "dist", "TEMPLATE_VERSION", ".DS_Store"}
+# LICENSE is the template's own licence (CC0); a new package chooses its own licence.
+EXCLUDE = {".git", "examples", "dist", "TEMPLATE_VERSION", "LICENSE", ".DS_Store"}
 
 
 # --- config -------------------------------------------------------------------------------------

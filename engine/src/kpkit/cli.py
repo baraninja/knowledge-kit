@@ -90,7 +90,7 @@ def cmd_status(args) -> int:
         print(f"  - {q}")
     rows = list(_fact_rows(pkg, today))
     by: dict[str, list[str]] = {}
-    for fid, fact, fp, rs, rb, rc in rows:
+    for fid, fact, _fp, rs, _rb, _rc in rows:
         by.setdefault(status(fact.data["check"]["status"], rs["state"]), []).append(fid)
     print(f"\nUppgifter: {len(rows)}")
     for k, ids in sorted(by.items()):

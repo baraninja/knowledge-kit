@@ -1,12 +1,14 @@
 # knowledge-kit
 
-En verktygslåda för källbelagda kunskapspaket. Arbetssättet kommer från Legal Pathways
-(`legal-pathways-skill`), som inte har ändrats.
+En verktygslåda för källbelagda kunskapspaket. Ett kunskapspaket samlar uppgifter om ett avgränsat
+ämne, och varje uppgift har en exakt källhänvisning, ett granskningsdatum och en spårbar
+granskningsstatus. Arbetssättet kommer från ett tidigare projekt med källbelagd vägledning om
+arbetstillstånd.
 
 | Del | Plats |
 |---|---|
 | Motorn `kp`: validering, regler, export, granskningsimport, MCP-server och granskningswebb | `engine/` |
-| Mallen, som kan bli ett GitHub Template Repository | `../knowledge-package-template/` (eget repo, tagg `v0.1.0`) |
+| Mallen, som kan bli ett GitHub Template Repository | [knowledge-package-template](https://github.com/baraninja/knowledge-package-template) (eget repo) |
 | Skills: `/create-knowledge-package`, `/create-knowledge-mcp`, `/create-knowledge-review-web` | `skills/` |
 | Ett testskript för hela granskningscykeln, med MCP och webben | `scripts/e2e_review_cycle.py` |
 
@@ -14,10 +16,19 @@ Mallen ligger i ett eget repo, eftersom ett Template Repository måste ha mallen
 
 ## Installera
 
+Du behöver [uv](https://docs.astral.sh/uv/) och git. Klona båda repona bredvid varandra:
+
 ```sh
+git clone https://github.com/baraninja/knowledge-kit.git
+git clone https://github.com/baraninja/knowledge-package-template.git
+cd knowledge-kit
 ./install.sh            # kp (med MCP) via uv tool, mallens sökväg, och skills som länkar i ~/.claude/skills
 ./uninstall.sh          # tar bort länkarna och kp, men rör inga paket
 ```
+
+Ligger mallen någon annanstans anger du sökvägen: `./install.sh <mallens-sökväg>`. Behöver du bara
+motorn, till exempel i CI, räcker
+`uv tool install "git+https://github.com/baraninja/knowledge-kit@v0.1.1#subdirectory=engine"`.
 
 `install.sh` kan köras igen utan att något dubbleras. En befintlig skill med samma namn som inte är vår
 länk lämnas orörd. Starta en ny Claude Code-session för att se kommandona. Alla tre har
@@ -69,6 +80,15 @@ uv run --project engine --group browser python scripts/e2e_review_cycle.py <pake
   behöver alla befintliga mänskliga granskningar göras om. Undvik det, eller höj exportformatet.
 - **Reglerna finns bara i motorn.** Webbappen räknar bara ut datum, och då med samma testfall
   (`tests/vectors/recheck.json`). Lägg nya regler i `rules.py` och skicka resultatet via exporten.
-- **Publicering är inte gjord.** Det gäller GitHub-repona, webben (`kp review-web --site`) och en
-  fjärrtjänst för MCP. MCP-servern körs i dag lokalt över stdio. En publik tjänst kräver ett beslut om
-  drift och transport.
+- **Webben och MCP-tjänsten publiceras inte av verktygslådan.** `kp review-web --site` ger en statisk
+  kopia av webben, men var den ska ligga bestämmer du för varje paket. MCP-servern körs i dag lokalt
+  över stdio. En publik tjänst kräver ett beslut om drift och transport.
+
+## Bidra
+
+Bidrag är välkomna. Läs [CONTRIBUTING.md](CONTRIBUTING.md) innan du öppnar en pull request.
+
+## Licens
+
+Verktygslådan har licensen [Apache-2.0](LICENSE). Mallen har en egen licens, CC0, så att den som skapar
+ett paket själv väljer licens för sitt innehåll.
