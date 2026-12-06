@@ -208,6 +208,25 @@ def cmd_mcp_check(args) -> int:
     return 0 if ok else 1
 
 
+def cmd_review_web(args) -> int:
+    from .review_web_server import serve, write_site
+    root = find_package_root(Path(args.package) if args.package else None)
+    export = _export_path(args, root)
+    try:
+        if args.site:
+            out = write_site(export, Path(args.site).resolve())
+            print(f"Statisk granskningswebb skriven till {out} (appen och export.json). Den är inte publicerad.")
+        else:
+            serve(export, args.port)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"FEL: {exc}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"FEL: kunde inte starta på port {args.port}: {exc}. Välj en annan med --port.", file=sys.stderr)
+        return 1
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="kp", description="Verktyg för källbelagda kunskapspaket (fungerar offline).")
     p.add_argument("--version", action="version", version=f"kp {__version__}")
@@ -254,6 +273,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--fact", help="Uppgifts-ID att hämta (standard: första träffen)")
     s.add_argument("--query", default="", help="Sökfråga att prova")
     s.set_defaults(func=cmd_mcp_check)
+    s = sub.add_parser("review-web", parents=[mcp_common], help="Starta granskningswebben lokalt för paketet")
+    s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--site", help="Skriv i stället en statisk webbplats (app + export.json) till denna mapp")
+    s.set_defaults(func=cmd_review_web)
     return p
 
 

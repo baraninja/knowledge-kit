@@ -24,3 +24,11 @@ granskningswebben kör dem, så att båda räknar likadant.
 ```sh
 uv run pytest
 ```
+
+MCP-servern beskrivs i `docs/mcp.md` och granskningswebben i `docs/review-web.md`.
+
+```sh
+uv run pytest                          # motor, MCP (riktiga stdio-anrop)
+uv run --group browser pytest          # även granskningswebben i Chromium (Playwright)
+node --test tests/js                   # webbappens datumregler mot samma testfall
+```

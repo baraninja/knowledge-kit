@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Granskning</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1 id="title">Granskning</h1>
+      <p class="meta">Utgåva <code id="release">–</code> · byggd <span id="built">–</span> · dag <span id="today">–</span></p>
+    </div>
+    <div class="reviewer">
+      <label for="reviewer">Granskare</label>
+      <input id="reviewer" autocomplete="name" placeholder="Ditt namn">
+    </div>
+  </header>
+
+  <main>
+    <section class="list" aria-label="Uppgifter">
+      <form class="filters" id="filters" role="search">
+        <input type="search" id="q" placeholder="Sök i uppgifter" aria-label="Sök">
+        <select id="topic" aria-label="Ämne"><option value="">Alla ämnen</option></select>
+        <select id="status" aria-label="Status"><option value="">Alla statusar</option></select>
+        <select id="review" aria-label="Mänsklig granskning">
+          <option value="">All granskning</option>
+          <option value="attention">Behöver granskas igen</option>
+          <option value="unreviewed">Inte granskad</option>
+          <option value="approved">Stämmer</option>
+          <option value="disputed">Fel</option>
+          <option value="unclear">Oklart</option>
+        </select>
+        <select id="mine" aria-label="Mina markeringar">
+          <option value="">Alla</option>
+          <option value="unmarked">Inte markerade av mig</option>
+          <option value="marked">Markerade av mig</option>
+        </select>
+      </form>
+      <p class="count" id="count"></p>
+      <ul id="facts"></ul>
+    </section>
+
+    <section class="detail" id="detail" aria-live="polite">
+      <p class="empty">Välj en uppgift i listan.</p>
+    </section>
+  </main>
+
+  <footer class="bottom">
+    <span id="progress"></span>
+    <button type="button" id="export">Exportera bedömningar</button>
+    <button type="button" id="copy">Kopiera som text</button>
+    <label class="file">Läs in bedömningar <input type="file" id="load" accept="application/json,.json"></label>
+    <button type="button" id="clear" class="quiet">Rensa mina markeringar</button>
+    <span id="msg" role="status"></span>
+  </footer>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

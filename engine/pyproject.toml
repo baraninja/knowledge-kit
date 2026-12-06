@@ -18,6 +18,7 @@ kp = "kpkit.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]
+browser = ["playwright>=1.50"]
 
 [build-system]
 requires = ["hatchling"]
