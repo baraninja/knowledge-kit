@@ -112,6 +112,11 @@ Skriv `<målkatalog>/.claude/skills/<id>/SKILL.md` från mallen
 `{{…}}`. Ämnesskillen ska **inte** ha `disable-model-invocation`, eftersom den ska kunna väljas
 automatiskt för frågor i ämnet. Finns filen redan lämnar du den orörd och säger det.
 
+Claude Code skyddar `.claude/`, så skrivningen kräver att användaren godkänner den. Det är avsiktligt,
+eftersom filen installerar en skill. Försök inte ta dig runt spärren på något annat sätt. Om
+skrivningen nekas, till exempel i en körning utan gränssnitt, skriver du ut det färdiga innehållet och
+sökvägen så att användaren kan lägga in filen. Säg det tydligt i redovisningen.
+
 ### 5. Validera, bygg och redovisa
 
 ```sh

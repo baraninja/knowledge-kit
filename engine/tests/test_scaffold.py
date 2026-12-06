@@ -91,3 +91,12 @@ def test_search_cli(tmp_path, capsys):
     assert main(["search", "semesterersättning", "-C", str(tmp_path / "p"), "--json"]) == 0
     res = json.loads(capsys.readouterr().out)
     assert res["total"] == 0 and res["out_of_scope"]
+
+
+def test_review_web_check(tmp_path):
+    import shutil
+    from kpkit.review_web_server import check
+    shutil.copytree(Path(__file__).parent / "fixtures" / "helgdagar", tmp_path / "p")
+    assert main(["build", "-C", str(tmp_path / "p"), "--today", "2026-12-06"]) == 0
+    res = check(tmp_path / "p" / "dist" / "knowledge-export.json")
+    assert res["ok"] and res["release_id_served"] == res["release_id_export"] and res["facts"] == 6

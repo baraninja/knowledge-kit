@@ -209,10 +209,15 @@ def cmd_mcp_check(args) -> int:
 
 
 def cmd_review_web(args) -> int:
-    from .review_web_server import serve, write_site
+    from .review_web_server import check, serve, write_site
     root = find_package_root(Path(args.package) if args.package else None)
     export = _export_path(args, root)
     try:
+        if args.check:
+            res = check(export)
+            print(json.dumps(res, ensure_ascii=False, indent=1))
+            print("Granskningswebben svarar med samma utgåva som exporten." if res["ok"] else "Granskningswebben avvek – se ovan.")
+            return 0 if res["ok"] else 1
         if args.site:
             out = write_site(export, Path(args.site).resolve())
             print(f"Statisk granskningswebb skriven till {out} (appen och export.json). Den är inte publicerad.")
@@ -347,6 +352,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("review-web", parents=[mcp_common], help="Starta granskningswebben lokalt för paketet")
     s.add_argument("--port", type=int, default=8765)
     s.add_argument("--site", help="Skriv i stället en statisk webbplats (app + export.json) till denna mapp")
+    s.add_argument("--check", action="store_true", help="Starta kort, kontrollera sidan och utgåve-ID:t, och stäng")
     s.set_defaults(func=cmd_review_web)
 
     s = sub.add_parser("search", parents=[common], help="Sök uppgifter (samma sökning som MCP-verktyget search_facts)")

@@ -31,16 +31,22 @@ Beskrivningen finns i `engine/docs/review-web.md` i knowledge-kit. Publik vägle
    Kommandot lägger till avsnittet *Granskning* i `P/README.md` och `granskning-*.json` i `.gitignore`,
    men bara om de saknas. Ett befintligt avsnitt lämnas orört.
 
-3. **Starta webben lokalt** som en bakgrundsprocess:
+3. **Provkör webben.**
+   ```sh
+   kp review-web -C P --check
+   ```
+   Kommandot startar webben en kort stund på en ledig port, hämtar sidan och `export.json`, jämför
+   utgåve-ID:t med exporten och stänger sedan. Resultatet ska vara `"ok": true`.
+
+4. **Starta webben för användaren**, men bara i en interaktiv session. Kör den som en
+   **bakgrundsprocess**, så att sessionen inte låses:
    ```sh
    kp review-web -C P --port <port>
    ```
-   Om porten är upptagen provar du nästa port. Kontrollera sedan att webben serverar samma utgåva som
-   exporten:
-   ```sh
-   curl -s http://127.0.0.1:<port>/export.json
-   ```
-   Jämför `release_id` i svaret med `release_id` i `P/dist/knowledge-export.json`. De ska vara lika.
+   Om porten är upptagen provar du nästa port. Kontrollera att servern svarar med
+   `curl -s http://127.0.0.1:<port>/export.json` och att `release_id` är detsamma som i
+   `P/dist/knowledge-export.json`. I en körning utan gränssnitt (`claude -p`) startar du inte servern.
+   Ge i stället kommandot till användaren, eftersom körningen annars väntar på servern.
 
 ## Redovisa
 

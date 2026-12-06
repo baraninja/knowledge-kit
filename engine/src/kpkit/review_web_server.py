@@ -86,6 +86,28 @@ def serve(export: Path, port: int = 8765) -> None:
         httpd.server_close()
 
 
+def check(export: Path) -> dict:
+    """Start the server on a free port, fetch the page and /export.json, compare the release id, stop."""
+    import threading
+    import urllib.request
+
+    data = check_export(export)
+    httpd = make_server(export, 0)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_port}"
+    try:
+        page = urllib.request.urlopen(base + "/", timeout=5).read().decode("utf-8")
+        served = json.loads(urllib.request.urlopen(base + "/export.json", timeout=5).read())
+        js = urllib.request.urlopen(base + "/app.js", timeout=5).status
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    return {"package_id": data["package"]["id"], "release_id_export": data["release_id"],
+            "release_id_served": served["release_id"], "facts": len(served["facts"]),
+            "page_ok": "<title>" in page and 'src="app.js"' in page, "app_js": js,
+            "ok": served["release_id"] == data["release_id"] and js == 200 and 'src="app.js"' in page}
+
+
 def write_site(export: Path, out: Path) -> Path:
     """The app and export.json in one folder, ready for any static host. Publishing is left to the user."""
     check_export(export)
