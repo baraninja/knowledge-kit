@@ -1,0 +1,93 @@
+"""kp new, kp connect and kp search."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+from kpkit.cli import main
+from kpkit.scaffold import connect_review_web, new_package
+
+TEMPLATE = Path(__file__).parents[3] / "knowledge-package-template"
+needs_template = pytest.mark.skipif(not (TEMPLATE / ".git").exists(), reason="mallens git-repo ligger inte bredvid verktygslådan")
+
+
+@pytest.fixture
+def git_template(tmp_path):
+    """A small git template with two versions, independent of the real template."""
+    t = tmp_path / "tpl"
+    t.mkdir()
+    (t / "knowledge-package.yaml").write_text((Path(__file__).parent / "fixtures" / "helgdagar" / "knowledge-package.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    (t / "sources.yaml").write_text("[]\n", encoding="utf-8")
+    (t / "TEMPLATE_VERSION").write_text("0.1.0\n", encoding="utf-8")
+    (t / "examples").mkdir()
+    (t / "examples" / "x.md").write_text("exempel", encoding="utf-8")
+    run = lambda *a: subprocess.run(["git", "-C", str(t), *a], check=True, capture_output=True)
+    run("init", "-q"); run("add", "-A"); run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "v1")
+    run("tag", "v0.1.0")
+    (t / "TEMPLATE_VERSION").write_text("0.2.0\n", encoding="utf-8")
+    (t / "NEW.md").write_text("ny", encoding="utf-8")
+    run("add", "-A"); run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "v2"); run("tag", "v0.2.0")
+    (t / "UNCOMMITTED.md").write_text("ska inte följa med", encoding="utf-8")
+    return t
+
+
+def test_new_from_tag(git_template, tmp_path):
+    res = new_package(tmp_path / "a", git_template, "v0.1.0", {"id": "mitt-paket", "title": "Mitt paket"})
+    a = tmp_path / "a"
+    assert res["state"] == "created" and res["template_version"] == "0.1.0"
+    m = yaml.safe_load((a / "knowledge-package.yaml").read_text(encoding="utf-8"))
+    assert m["id"] == "mitt-paket" and m["title"] == "Mitt paket" and m["template_version"] == "0.1.0"
+    assert m["template_source"]["ref"] == "v0.1.0" and len(m["template_source"]["commit"]) == 40
+    assert not (a / "examples").exists() and not (a / "NEW.md").exists() and not (a / "TEMPLATE_VERSION").exists()
+
+
+def test_new_defaults_to_newest_tag_and_ignores_uncommitted(git_template, tmp_path):
+    res = new_package(tmp_path / "b", git_template)
+    assert res["template_version"] == "0.2.0" and (tmp_path / "b" / "NEW.md").exists()
+    assert not (tmp_path / "b" / "UNCOMMITTED.md").exists()
+
+
+def test_new_twice_changes_nothing(git_template, tmp_path):
+    new_package(tmp_path / "c", git_template, "v0.1.0", {"id": "c"})
+    f = tmp_path / "c" / "sources.yaml"
+    f.write_text("# min ändring\n[]\n", encoding="utf-8")
+    assert new_package(tmp_path / "c", git_template, "v0.2.0")["state"] == "exists"
+    assert f.read_text(encoding="utf-8") == "# min ändring\n[]\n"
+
+
+def test_unknown_ref(git_template, tmp_path):
+    with pytest.raises(ValueError, match="v9"):
+        new_package(tmp_path / "d", git_template, "v9")
+
+
+@needs_template
+def test_new_from_real_template_validates(tmp_path):
+    assert main(["new", str(tmp_path / "p"), "--template", str(TEMPLATE), "--ref", "v0.1.0", "--id", "test-paket"]) == 0
+    assert main(["validate", "-C", str(tmp_path / "p")]) == 0
+    assert main(["new", str(tmp_path / "p"), "--template", str(TEMPLATE)]) == 3
+
+
+def test_connect_is_idempotent_and_keeps_edits(tmp_path):
+    (tmp_path / "README.md").write_text("# Paket\n", encoding="utf-8")
+    assert connect_review_web(tmp_path) == {"readme": "added", "gitignore": "added"}
+    text = (tmp_path / "README.md").read_text(encoding="utf-8").replace("Granskaren markerar", "Granskaren (min text) markerar")
+    (tmp_path / "README.md").write_text(text, encoding="utf-8")
+    assert connect_review_web(tmp_path) == {"readme": "unchanged", "gitignore": "unchanged"}
+    assert (tmp_path / "README.md").read_text(encoding="utf-8") == text
+    assert (tmp_path / ".gitignore").read_text(encoding="utf-8").count("granskning-*.json") == 1
+
+
+def test_search_cli(tmp_path, capsys):
+    import shutil
+    shutil.copytree(Path(__file__).parent / "fixtures" / "helgdagar", tmp_path / "p")
+    assert main(["search", "påskdagen fullmåne", "-C", str(tmp_path / "p"), "--json"]) == 0
+    res = json.loads(capsys.readouterr().out)
+    assert res["results"][0]["id"] == "datum-paskdagen"
+    assert main(["search", "semesterersättning", "-C", str(tmp_path / "p"), "--json"]) == 0
+    res = json.loads(capsys.readouterr().out)
+    assert res["total"] == 0 and res["out_of_scope"]

@@ -1,0 +1,192 @@
+"""Create a package from the template (`kp new`), remember where the template is (`kp config`), and record
+connections in a package (`kp connect`). Everything here may be run again: nothing the user wrote is
+overwritten and nothing is added twice.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import tarfile
+import tempfile
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+
+from .loader import MANIFEST
+
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "knowledge-kit" / "config.json"
+EXCLUDE = {".git", "examples", "dist", "TEMPLATE_VERSION", ".DS_Store"}
+
+
+# --- config -------------------------------------------------------------------------------------
+
+def read_config() -> dict[str, Any]:
+    try:
+        return json.loads(CONFIG.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
+def write_config(key: str, value: str) -> dict[str, Any]:
+    cfg = read_config()
+    cfg[key] = value
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return cfg
+
+
+def template_dir(explicit: str | None) -> Path:
+    """--template, else $KP_TEMPLATE_DIR, else template-dir in ~/.config/knowledge-kit/config.json."""
+    for cand, how in ((explicit, "--template"), (os.environ.get("KP_TEMPLATE_DIR"), "KP_TEMPLATE_DIR"),
+                      (read_config().get("template-dir"), str(CONFIG))):
+        if cand:
+            p = Path(cand).expanduser().resolve()
+            if not (p / MANIFEST).exists():
+                raise FileNotFoundError(f"{p} (från {how}) innehåller ingen mall ({MANIFEST} saknas)")
+            return p
+    raise FileNotFoundError("hittar ingen mall: ange --template, sätt KP_TEMPLATE_DIR eller kör "
+                            "`kp config set template-dir <sökväg>`")
+
+
+# --- new ----------------------------------------------------------------------------------------
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def _is_git(repo: Path) -> bool:
+    try:
+        return _git(repo, "rev-parse", "--show-toplevel") == str(repo)
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return False
+
+
+def _snapshot(template: Path, ref: str | None, into: Path) -> dict[str, Any]:
+    """Put the template's files for one version into `into`. A git template is read at a tag or commit
+    (default: its newest tag, else HEAD), so uncommitted edits in the template never leak into a package."""
+    if _is_git(template):
+        if ref is None:
+            try:
+                ref = _git(template, "describe", "--tags", "--abbrev=0")
+            except subprocess.CalledProcessError:
+                ref = "HEAD"
+        try:
+            commit = _git(template, "rev-parse", f"{ref}^{{commit}}")
+        except subprocess.CalledProcessError as exc:
+            raise ValueError(f"mallversionen {ref!r} finns inte i {template} (taggar: {_git(template, 'tag') or 'inga'})") from exc
+        data = subprocess.run(["git", "-C", str(template), "archive", "--format=tar", commit],
+                              capture_output=True, check=True).stdout
+        with tarfile.open(fileobj=BytesIO(data)) as tar:
+            tar.extractall(into, filter="data")
+        return {"path": str(template), "ref": ref, "commit": commit}
+    if ref:
+        raise ValueError(f"{template} är inget git-repo, så mallversionen {ref!r} kan inte väljas")
+    shutil.copytree(template, into, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*EXCLUDE))
+    return {"path": str(template), "ref": None, "commit": None}
+
+
+def _set_line(text: str, key: str, value: str) -> str:
+    line = f"{key}: {json.dumps(value, ensure_ascii=False)}"
+    pat = re.compile(rf"^{re.escape(key)}:.*$", re.M)
+    return pat.sub(line, text, count=1) if pat.search(text) else text.rstrip("\n") + "\n" + line + "\n"
+
+
+def new_package(target: Path, template: Path, ref: str | None = None, fields: dict[str, str] | None = None) -> dict[str, Any]:
+    target = target.resolve()
+    if (target / MANIFEST).exists():
+        return {"state": "exists", "target": str(target)}
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp)
+        source = _snapshot(template, ref, src)
+        version = (src / "TEMPLATE_VERSION").read_text(encoding="utf-8").strip() if (src / "TEMPLATE_VERSION").exists() else None
+        copied, kept = [], []
+        for path in sorted(src.rglob("*")):
+            rel = path.relative_to(src)
+            if rel.parts[0] in EXCLUDE or path.name in EXCLUDE or path.is_dir():
+                continue
+            dst = target / rel
+            if dst.exists():
+                kept.append(str(rel))  # never overwrite what is already there
+                continue
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, dst)
+            copied.append(str(rel))
+    manifest = target / MANIFEST
+    text = manifest.read_text(encoding="utf-8")
+    for key, value in (fields or {}).items():
+        if value:
+            text = _set_line(text, key, value)
+    if version:
+        text = _set_line(text, "template_version", version)
+    if "template_source:" not in text:
+        text = text.rstrip("\n") + "\ntemplate_source:\n" + "".join(
+            f"  {k}: {json.dumps(v, ensure_ascii=False)}\n" for k, v in source.items() if v)
+    manifest.write_text(text, encoding="utf-8")
+    return {"state": "created", "target": str(target), "template_version": version, "template_source": source,
+            "copied": copied, "kept": kept}
+
+
+# --- connect ------------------------------------------------------------------------------------
+
+def _section(name: str, body: str) -> str:
+    return f"<!-- kp:{name} -->\n{body.strip()}\n<!-- /kp:{name} -->\n"
+
+
+def ensure_readme_section(root: Path, name: str, body: str) -> str:
+    """Add a marked section to README.md once. An existing section is left as it is, edits included."""
+    readme = root / "README.md"
+    text = readme.read_text(encoding="utf-8") if readme.exists() else ""
+    if f"<!-- kp:{name} -->" in text:
+        return "unchanged"
+    readme.write_text(text.rstrip("\n") + ("\n\n" if text else "") + _section(name, body), encoding="utf-8")
+    return "added"
+
+
+def ensure_gitignore(root: Path, line: str) -> str:
+    gi = root / ".gitignore"
+    lines = gi.read_text(encoding="utf-8").splitlines() if gi.exists() else []
+    if line in lines:
+        return "unchanged"
+    gi.write_text("\n".join([*lines, line]) + "\n", encoding="utf-8")
+    return "added"
+
+
+MCP_SECTION = """## MCP-server
+
+Paketet har en skrivskyddad MCP-server som läser `dist/knowledge-export.json`. Klientkonfigurationen
+ligger i `.mcp.json` (servern `{name}`). Starta Claude Code i den här mappen och godkänn servern, eller
+se `/mcp`. När du har ändrat något kör du `kp build`. Servern läser då den nya exporten vid nästa anrop.
+
+```sh
+kp mcp-check --query "…"      # provkör servern med riktiga MCP-anrop
+```
+
+Verktyg: `get_package_info`, `search_facts`, `get_fact`, `get_source`.
+"""
+
+REVIEW_SECTION = """## Granskning
+
+```sh
+kp build && kp review-web               # http://127.0.0.1:8765/
+kp review import granskning-….json      # torrkörning
+kp review import granskning-….json --apply && kp build
+```
+
+Granskaren markerar **Stämmer**, **Fel** eller **Oklart** och exporterar bedömningarna till en fil. Bara
+**Stämmer** på den aktuella versionen ger status som mänskligt godkänd. Exportfilerna (`granskning-*.json`)
+checkas inte in, men det gör posterna i `reviews/`.
+"""
+
+
+def connect_mcp(root: Path, name: str) -> dict[str, str]:
+    return {"readme": ensure_readme_section(root, "mcp", MCP_SECTION.format(name=name)),
+            "gitignore": ensure_gitignore(root, "dist/")}
+
+
+def connect_review_web(root: Path) -> dict[str, str]:
+    return {"readme": ensure_readme_section(root, "review-web", REVIEW_SECTION),
+            "gitignore": ensure_gitignore(root, "granskning-*.json")}

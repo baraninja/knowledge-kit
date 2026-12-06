@@ -227,6 +227,77 @@ def cmd_review_web(args) -> int:
     return 0
 
 
+def cmd_search(args) -> int:
+    from .query import _brief, search
+    pkg, today = _load(args)
+    try:
+        export = build_export(pkg, today, built_at="(i minnet)")
+    except ValidationFailed as exc:
+        _print_report(exc.report, False)
+        return 1
+    hits = search(export, today, args.query, args.topic, args.type, args.status, True if args.needs_review else None)
+    res = {"package_id": pkg.id, "release_id": export["release_id"], "today": today.isoformat(), "query": args.query,
+           "total": len(hits), "results": [_brief(f, export, today) for f in hits[: args.limit]]}
+    if not hits:
+        cov = export["package"]["coverage"]
+        res["note"] = "Inga uppgifter i paketet matchar. Det betyder bara att paketet saknar uppgiften."
+        res["out_of_scope"], res["refer_to"] = cov.get("out_of_scope") or [], cov.get("refer_to") or []
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=1))
+        return 0
+    print(f"{res['total']} träffar i {pkg.id} (utgåva {res['release_id']})")
+    for f in res["results"]:
+        v = f["verification"]
+        flags = "".join([" [behöver granskas igen]" if v["needs_rereview"] else "", " [granskningsdatum passerat]" if v["needs_recheck"] else ""])
+        srcs = "; ".join(f"{s['source']} {s['locator']['value']}" for s in f["sources"])
+        print(f"- {f['id']}: {f['title']} – {v['status_label']}{flags}\n    {f['statement']}\n    Källa: {srcs}")
+    if not hits:
+        print(res["note"])
+        for o in res["out_of_scope"]:
+            print(f"  Utanför täckningen: {o['topic']}" + (f" → {o['refer_to']['name']}" if o.get("refer_to") else ""))
+    return 0
+
+
+def cmd_new(args) -> int:
+    from .scaffold import new_package, template_dir
+    try:
+        tpl = template_dir(args.template)
+        res = new_package(Path(args.target), tpl, args.ref,
+                          {"id": args.id, "title": args.title, "language": args.language})
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"FEL: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=1))
+    elif res["state"] == "exists":
+        print(f"{res['target']} har redan ett paket – ingenting ändrades. Fortsätt med `kp validate -C {res['target']}`.")
+    else:
+        src = res["template_source"]
+        print(f"Paket skapat i {res['target']} från mallversion {res['template_version']} "
+              f"({src['path']}{' @ ' + src['ref'] if src.get('ref') else ''}{' ' + src['commit'][:10] if src.get('commit') else ''}).")
+        if res["kept"]:
+            print(f"Befintliga filer lämnades orörda: {', '.join(res['kept'])}")
+    return 3 if res["state"] == "exists" else 0
+
+
+def cmd_config(args) -> int:
+    from .scaffold import CONFIG, read_config, write_config
+    if args.action == "set":
+        if args.key == "template-dir":
+            args.value = str(Path(args.value).expanduser().resolve())
+        write_config(args.key, args.value)
+    print(json.dumps({"file": str(CONFIG), **read_config()}, ensure_ascii=False, indent=1))
+    return 0
+
+
+def cmd_connect(args) -> int:
+    from .scaffold import connect_mcp, connect_review_web
+    pkg = load_package(find_package_root(Path(args.package) if args.package else None))
+    res = connect_mcp(pkg.root, f"kp-{pkg.id}") if args.what == "mcp" else connect_review_web(pkg.root)
+    print(json.dumps({"package": str(pkg.root), "what": args.what, **res}, ensure_ascii=False, indent=1))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="kp", description="Verktyg för källbelagda kunskapspaket (fungerar offline).")
     p.add_argument("--version", action="version", version=f"kp {__version__}")
@@ -277,6 +348,36 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--port", type=int, default=8765)
     s.add_argument("--site", help="Skriv i stället en statisk webbplats (app + export.json) till denna mapp")
     s.set_defaults(func=cmd_review_web)
+
+    s = sub.add_parser("search", parents=[common], help="Sök uppgifter (samma sökning som MCP-verktyget search_facts)")
+    s.add_argument("query", nargs="?", default="")
+    s.add_argument("--topic")
+    s.add_argument("--type")
+    s.add_argument("--status")
+    s.add_argument("--needs-review", action="store_true")
+    s.add_argument("--limit", type=int, default=10)
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_search)
+
+    s = sub.add_parser("new", help="Skapa ett paket från mallen (rör inget som redan finns)")
+    s.add_argument("target")
+    s.add_argument("--template", help="Mallens mapp (standard: KP_TEMPLATE_DIR eller kp config)")
+    s.add_argument("--ref", help="Mallversion: git-tagg eller commit (standard: mallens senaste tagg)")
+    s.add_argument("--id")
+    s.add_argument("--title")
+    s.add_argument("--language")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_new)
+
+    s = sub.add_parser("config", help="Visa eller ändra kp:s inställningar (t.ex. template-dir)")
+    s.add_argument("action", choices=["get", "set"])
+    s.add_argument("key", nargs="?")
+    s.add_argument("value", nargs="?")
+    s.set_defaults(func=cmd_config)
+
+    s = sub.add_parser("connect", parents=[common], help="Dokumentera MCP- eller granskningskopplingen i paketet (README, .gitignore)")
+    s.add_argument("what", choices=["mcp", "review-web"])
+    s.set_defaults(func=cmd_connect)
     return p
 
 

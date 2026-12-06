@@ -1,0 +1,70 @@
+---
+name: create-knowledge-review-web
+description: Kopplar den gemensamma granskningswebben till ett befintligt kunskapspaket. Bygger exporten, dokumenterar granskningsflödet i paketet, startar webben lokalt och kontrollerar att den visar samma utgåve-ID som exporten. Granskaren markerar Stämmer, Fel eller Oklart, och bedömningarna förs in med en import som torrkörs först.
+argument-hint: <paketsökväg> [port=8765]
+disable-model-invocation: true
+allowed-tools: Bash(kp *) Bash(curl -s http://127.0.0.1:*) Read
+---
+
+# Koppla granskningswebben till ett kunskapspaket
+
+Argument: `$ARGUMENTS`. Det första ordet är paketets sökväg. Är det tomt använder du den aktuella
+mappen. Gör om sökvägen till en absolut sökväg och kalla den `P` nedan. `port=` väljer port, och
+standard är 8765.
+
+Appen är densamma för alla paket. Den finns i motorn (`kp review-web`) och läser paketets export.
+Beskrivningen finns i `engine/docs/review-web.md` i knowledge-kit. Publik vägledning och chatt ingår inte.
+
+## Steg
+
+1. **Validera och bygg.**
+   ```sh
+   kp validate -C P
+   kp build -C P
+   ```
+   Om valideringen misslyckas stannar du och redovisar felen.
+
+2. **Dokumentera granskningsflödet i paketet.**
+   ```sh
+   kp connect review-web -C P
+   ```
+   Kommandot lägger till avsnittet *Granskning* i `P/README.md` och `granskning-*.json` i `.gitignore`,
+   men bara om de saknas. Ett befintligt avsnitt lämnas orört.
+
+3. **Starta webben lokalt** som en bakgrundsprocess:
+   ```sh
+   kp review-web -C P --port <port>
+   ```
+   Om porten är upptagen provar du nästa port. Kontrollera sedan att webben serverar samma utgåva som
+   exporten:
+   ```sh
+   curl -s http://127.0.0.1:<port>/export.json
+   ```
+   Jämför `release_id` i svaret med `release_id` i `P/dist/knowledge-export.json`. De ska vara lika.
+
+## Redovisa
+
+Redovisa följande för användaren:
+
+- Adressen (`http://127.0.0.1:<port>/`) och utgåve-ID:t. En direktlänk till en uppgift har formen
+  `#uppgift/<id>`.
+- **Granskningsflödet:**
+  1. Skriv ditt namn som granskare.
+  2. Markera **Stämmer**, **Fel** eller **Oklart**, gärna med en kommentar. Markeringarna sparas i
+     webbläsaren.
+  3. Välj *Exportera bedömningar*.
+  4. Läs in filen med `kp review import <fil> -C P`. Det är en torrkörning som visar vad som kan föras
+     in och vad som behöver granskas igen.
+  5. Kör samma kommando med `--apply` och sedan `kp build -C P`.
+  6. Ladda om sidan. Den nya statusen och det nya utgåve-ID:t syns, och samma ID syns i MCP-servern
+     om den är kopplad.
+- Bara en bedömning **Stämmer** som matchar den aktuella versionen ger status som mänskligt godkänd.
+  **Fel** och **Oklart** sparas i historiken. Om uppgiften eller dess källstöd ändras efter granskningen
+  flaggas den för ny granskning. En upprepad import ändrar ingenting.
+- **Senare publicering.** `kp review-web -C P --site <mapp>` skriver en statisk kopia med appen och
+  `export.json`. Publicera ingenting utan att användaren ber om det.
+
+## Om kommandot körs igen
+
+Exporten byggs på nytt, men utgåve-ID:t ändras bara om innehållet har ändrats. README och `.gitignore`
+ändras inte, och webben startas igen.

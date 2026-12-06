@@ -11,11 +11,7 @@ rules.validity). Set KP_TODAY=YYYY-MM-DD to test another date.
 
 from __future__ import annotations
 
-import datetime as dt
-import difflib
 import json
-import os
-import re
 import threading
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -23,7 +19,8 @@ from typing import Annotated, Any, Literal
 from pydantic import Field
 
 from . import EXPORT_FORMAT, EXPORT_FORMAT_VERSION, __version__
-from .rules import needs_recheck, today_in, validity
+from .query import _brief, _envelope, _suggest, _today, _verification, search
+from .rules import needs_recheck
 
 STATUSES = Literal["human_approved", "human_disputed", "human_unclear", "agent_supported",
                    "agent_partially_supported", "unsupported", "source_conflict", "not_checked"]
@@ -57,75 +54,6 @@ class ExportStore:
                     raise ExportError(f"exportformat {data.get('format_version')} stöds inte (servern läser {EXPORT_FORMAT_VERSION})")
                 self._data, self._mtime = data, mtime
             return self._data
-
-
-def _today(export: dict[str, Any]) -> dt.date:
-    forced = os.environ.get("KP_TODAY")
-    return dt.date.fromisoformat(forced) if forced else today_in(export["package"].get("timezone"))
-
-
-def _verification(f: dict[str, Any], export: dict[str, Any], today: dt.date, full: bool) -> dict[str, Any]:
-    lab = export["labels"]
-    r = f["review"]
-    rc = needs_recheck(f.get("review_by_effective"), today)
-    v: dict[str, Any] = {
-        "status": f["status"],
-        "status_label": lab["status"][f["status"]],
-        "human_approved": r["human_approved"],
-        "needs_rereview": r["needs_rereview"],
-        "needs_recheck": rc,
-        "review_by": f.get("review_by_effective"),
-        "validity": validity(f, today),
-    }
-    if r["needs_rereview"]:
-        v["needs_rereview_label"] = lab["review"]["needs_rereview"]
-    if rc:
-        v["needs_recheck_label"] = lab["needs_recheck"]
-    if full:
-        v["source_check"] = f["check"]
-        v["human_review"] = {"state": r["state"], "label": lab["review"][r["state"]], "latest": r["latest"],
-                             "history": r["history"]}
-        v["valid_from"], v["valid_to"] = f.get("valid_from"), f.get("valid_to")
-        v["fingerprint"] = f["fingerprint"]
-    return v
-
-
-def _brief(f: dict[str, Any], export: dict[str, Any], today: dt.date) -> dict[str, Any]:
-    return {"id": f["id"], "title": f["title"], "type": f["type"], "topics": f["topics"],
-            "statement": f["statement"],
-            "sources": [{"source": c["source"], "locator": c["locator"]} for c in f["citations"]],
-            "verification": _verification(f, export, today, full=False)}
-
-
-_WORD = re.compile(r"[\wåäöÅÄÖ]+", re.UNICODE)
-
-
-def _tokens(text: str) -> list[str]:
-    return [t for t in (w.casefold() for w in _WORD.findall(text)) if len(t) >= 2]
-
-
-def _haystack(f: dict[str, Any]) -> str:
-    return " ".join([f["id"], f["title"], f["statement"], " ".join(f["topics"]), f["type"],
-                     json.dumps(f.get("value"), ensure_ascii=False) if f.get("value") is not None else ""]).casefold()
-
-
-def _score(query_tokens: list[str], f: dict[str, Any]) -> int:
-    hay = _haystack(f)
-    title = f["title"].casefold()
-    score = 0
-    for t in query_tokens:
-        if t in hay:
-            score += 2 if t in title else 1
-    return score
-
-
-def _envelope(export: dict[str, Any], today: dt.date) -> dict[str, Any]:
-    return {"package_id": export["package"]["id"], "release_id": export["release_id"],
-            "built_at": export["built_at"], "today": today.isoformat()}
-
-
-def _suggest(wanted: str, ids: list[str]) -> list[str]:
-    return difflib.get_close_matches(wanted, ids, n=3, cutoff=0.5)
 
 
 def create_server(export_path: Path):
@@ -189,31 +117,10 @@ def create_server(export_path: Path):
         An empty result means the package has no such fact; it says nothing about whether the fact exists."""
         ex = store.get()
         today = _today(ex)
-        qt = _tokens(query)
-        need = 1 if len(qt) <= 2 else (len(qt) + 1) // 2
-        hits: list[tuple[int, dict[str, Any]]] = []
-        for f in ex["facts"]:
-            if topic and topic not in f["topics"]:
-                continue
-            if type and f["type"] != type:
-                continue
-            if status and f["status"] != status:
-                continue
-            if needs_review is not None:
-                nr = f["review"]["needs_rereview"] or needs_recheck(f.get("review_by_effective"), today)
-                if nr != needs_review:
-                    continue
-            if qt:
-                matched = sum(1 for t in qt if t in _haystack(f))
-                if matched < need:
-                    continue
-                hits.append((_score(qt, f), f))
-            else:
-                hits.append((0, f))
-        hits.sort(key=lambda h: (-h[0], h[1]["id"]))
+        hits = search(ex, today, query, topic, type, status, needs_review)
         out = {**_envelope(ex, today), "query": query,
                "filters": {k: v for k, v in (("topic", topic), ("type", type), ("status", status), ("needs_review", needs_review)) if v is not None},
-               "total": len(hits), "results": [_brief(f, ex, today) for _, f in hits[:limit]]}
+               "total": len(hits), "results": [_brief(f, ex, today) for f in hits[:limit]]}
         if not hits:
             cov = ex["package"]["coverage"]
             out["note"] = ("Inga uppgifter i paketet matchar. Det betyder bara att paketet saknar uppgiften. "

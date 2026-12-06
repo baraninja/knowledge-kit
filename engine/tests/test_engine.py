@@ -14,7 +14,7 @@ from kpkit.cli import main
 from kpkit.export import ValidationFailed, build_export
 from kpkit.loader import load_package
 from kpkit.reviews import import_reviews
-from kpkit.rules import fingerprint, needs_recheck, release_id, validity
+from kpkit.rules import needs_recheck, release_id, validity
 from kpkit.validate import validate_package
 
 HERE = Path(__file__).parent
