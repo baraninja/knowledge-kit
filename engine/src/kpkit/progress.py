@@ -205,6 +205,14 @@ def progress(pkg: Package, today: dt.date) -> dict[str, Any]:
                            "Publicera när leveransen är kontrollerad och innehållet granskat",
                            f"/distribute-knowledge-package {arg} publicera", optional=True))
 
+    if rep.ok and nf:
+        from .recheck import queue
+        q = queue(pkg, today)
+        due = q["sources"] + [{"source": s} for s in q["not_this_run"]]
+        steps.append(_step("underhall", "Källorna är kontrollerade i tid", TODO if due else DONE,
+                           f"{len(due)} källor ska kontrolleras igen" if due else f"inget att kontrollera inom {q['horizon_days']} dagar",
+                           "Kontrollera uppgifterna mot källorna igen", f"/maintain-knowledge-package {arg}"))
+
     nxt = next((s for s in steps if s["state"] in (TODO, PARTLY) and s["next"] and not s["optional"]), None)
     if pending:  # a reviewer's verdicts waiting in the folder come first: they change the release
         nxt = next(s for s in steps if s["id"] == "granskning")

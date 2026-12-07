@@ -7,6 +7,7 @@ Layout (all paths relative to the package root, the folder with knowledge-packag
     facts/<fact-id>.md            one fact per file: YAML frontmatter + the statement as Markdown
     notes/open-questions.yaml     open questions (optional)
     notes/conflicts.yaml          source conflicts (optional)
+    notes/watch.yaml              watch points for maintenance (optional)
     reviews/<fact-id>/<id>.json   human reviews, only ever added (optional)
 """
 
@@ -95,6 +96,7 @@ class Package:
     facts: dict[str, Fact] = field(default_factory=dict)
     open_questions: list[dict[str, Any]] = field(default_factory=list)
     conflicts: list[dict[str, Any]] = field(default_factory=list)
+    watch: list[dict[str, Any]] = field(default_factory=list)
     reviews: list[ReviewRecord] = field(default_factory=list)
     load_errors: list[str] = field(default_factory=list)
 
@@ -144,6 +146,7 @@ def load_package(root: Path) -> Package:
     pkg.sources = _load_yaml(root / "sources.yaml", pkg.load_errors, root, [])
     pkg.open_questions = _load_yaml(root / "notes" / "open-questions.yaml", pkg.load_errors, root, [])
     pkg.conflicts = _load_yaml(root / "notes" / "conflicts.yaml", pkg.load_errors, root, [])
+    pkg.watch = _load_yaml(root / "notes" / "watch.yaml", pkg.load_errors, root, [])
 
     for path in sorted((root / "facts").glob("*.md")) if (root / "facts").is_dir() else []:
         try:

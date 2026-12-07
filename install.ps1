@@ -1,5 +1,5 @@
 # Install knowledge-kit on Windows: the `kp` engine (with the MCP server), where the template is, and the
-# four Claude Code skills as directory junctions in ~\.claude\skills. Safe to run again. Publishes nothing.
+# five Claude Code skills as directory junctions in ~\.claude\skills. Safe to run again. Publishes nothing.
 #   pwsh -File install.ps1 [-Template <mallens-sökväg>]      (standard: ..\knowledge-package-template)
 param([string]$Template = "")
 $ErrorActionPreference = "Stop"
@@ -28,7 +28,7 @@ if ($tag) { Write-Host "    senaste mallversion: $tag" }
 
 Write-Host "3/3 Skills i $SkillsDir"
 New-Item -ItemType Directory -Force -Path $SkillsDir | Out-Null
-foreach ($s in "create-knowledge-package", "create-knowledge-mcp", "create-knowledge-review-web", "distribute-knowledge-package") {
+foreach ($s in "create-knowledge-package", "create-knowledge-mcp", "create-knowledge-review-web", "distribute-knowledge-package", "maintain-knowledge-package") {
   $link = Join-Path $SkillsDir $s
   $target = Join-Path $Kit "skills\$s"
   $item = Get-Item $link -Force -ErrorAction SilentlyContinue

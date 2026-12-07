@@ -283,6 +283,40 @@
           "description": "SPDX licence of the package content, for the plugin."
         }
       }
+    },
+    "maintenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Settings for /maintain-knowledge-package and kp recheck.",
+      "properties": {
+        "horizon_days": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Check sources whose review date falls within this many days (default 30)."
+        },
+        "max_sources": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "At most this many sources per run (default 8)."
+        },
+        "pull_request": {
+          "enum": [
+            "none",
+            "draft"
+          ],
+          "description": "draft: the skill opens a draft pull request with its proposals (needs git, a remote and gh)."
+        },
+        "base_branch": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The branch the pull request goes to (default main)."
+        },
+        "branch_prefix": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Prefix for the maintenance branch (default underhall/)."
+        }
+      }
     }
   },
   "$defs": {

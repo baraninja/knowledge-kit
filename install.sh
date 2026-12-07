@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install knowledge-kit locally: the `kp` engine (with the MCP server), where the template is, and the
-# four Claude Code skills as symlinks in ~/.claude/skills. Safe to run again. Publishes nothing.
+# five Claude Code skills as symlinks in ~/.claude/skills. Safe to run again. Publishes nothing.
 #   ./install.sh [mallens-sökväg]      (standard: ../knowledge-package-template)
 # On Windows, use install.ps1 in PowerShell instead: Git Bash cannot make the skill links.
 set -euo pipefail
@@ -24,7 +24,7 @@ kp config set template-dir "$TEMPLATE" >/dev/null
 
 echo "3/3 Skills i $SKILLS_DIR"
 mkdir -p "$SKILLS_DIR"
-for s in create-knowledge-package create-knowledge-mcp create-knowledge-review-web distribute-knowledge-package; do
+for s in create-knowledge-package create-knowledge-mcp create-knowledge-review-web distribute-knowledge-package maintain-knowledge-package; do
   link="$SKILLS_DIR/$s"; target="$KIT/skills/$s"
   if [ -L "$link" ] && [ "$(readlink "$link")" = "$target" ]; then
     echo "    /$s finns redan"

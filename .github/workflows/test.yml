@@ -100,6 +100,9 @@ jobs:
           kp package claude-plugin -C "$RUNNER_TEMP/exempel" --runner kp
           kp package remote-mcp -C "$RUNNER_TEMP/exempel"
           test -f ~/.claude/skills/distribute-knowledge-package/SKILL.md
+          test -f ~/.claude/skills/maintain-knowledge-package/SKILL.md
+          kp recheck queue -C "$RUNNER_TEMP/exempel" --all
+          kp recheck brief sfs-1989-253 -C "$RUNNER_TEMP/exempel" | grep -q datum-paskdagen
       - name: Avinstallera (PowerShell)
         if: runner.os == 'Windows'
         shell: pwsh

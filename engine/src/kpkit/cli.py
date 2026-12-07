@@ -194,6 +194,35 @@ def cmd_review_import(args) -> int:
     return 0
 
 
+def cmd_recheck(args) -> int:
+    from .recheck import RecheckError, append_log, brief, import_results, queue, render, render_queue
+    from .validate import validate_package
+    pkg, today = _load(args)
+    rep = validate_package(pkg, today)
+    if not rep.ok:
+        print("FEL: paketet går inte igenom valideringen. Kör kp validate och rätta det först.", file=sys.stderr)
+        for e in rep.errors[:10]:
+            print(f"  {e}", file=sys.stderr)
+        return 1
+    try:
+        if args.recheck_cmd == "queue":
+            q = queue(pkg, today, args.horizon, args.max_sources, args.only, args.all)
+            print(json.dumps(q, ensure_ascii=False, indent=1) if args.json else render_queue(q))
+        elif args.recheck_cmd == "brief":
+            q = queue(pkg, today, args.horizon, 10**6, args.source)
+            print(brief(pkg, args.source, today, q))
+        else:
+            results = json.loads(Path(args.file).read_text(encoding="utf-8"))
+            res = import_results(pkg, results, today, apply=args.apply)
+            if args.apply:
+                res["log"] = pkg.rel(append_log(pkg, res))
+            print(json.dumps(res, ensure_ascii=False, indent=1) if args.json else render(pkg, res, markdown=args.markdown))
+    except (RecheckError, json.JSONDecodeError, FileNotFoundError) as exc:
+        print(f"FEL: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _export_path(args, root: Path) -> Path:
     export = getattr(args, "export", None)
     if not export:
@@ -572,6 +601,26 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--apply", action="store_true", help="Skriv de nya granskningsposterna till reviews/")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_review_import)
+
+    r = sub.add_parser("recheck", help="Underhåll: kontrollera uppgifterna mot källorna igen")
+    rs = r.add_subparsers(dest="recheck_cmd", required=True)
+    s = rs.add_parser("queue", parents=[common], help="Vilka källor som ska kontrolleras nu, med uppgifterna som citerar dem")
+    s.add_argument("--horizon", type=int, help="Dagar framåt (standard: maintenance.horizon_days eller 30)")
+    s.add_argument("--max-sources", type=int, help="Högst så många källor (standard: maintenance.max_sources eller 8)")
+    s.add_argument("--only", help="Bara en källa, en uppgift eller en bevakningspunkt")
+    s.add_argument("--all", action="store_true", help="Alla källor, oavsett granskningsdatum")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_recheck)
+    s = rs.add_parser("brief", parents=[common], help="Instruktionen till agenten som jämför en källa med uppgifterna")
+    s.add_argument("source")
+    s.add_argument("--horizon", type=int)
+    s.set_defaults(func=cmd_recheck)
+    s = rs.add_parser("import", parents=[common], help="Läs in kontrollresultat (kp-recheck/1); torrkörning utan --apply")
+    s.add_argument("file")
+    s.add_argument("--apply", action="store_true", help="För in kontrolldatum för verifierade bekräftelser och skriv i maintenance/logg.md")
+    s.add_argument("--markdown", action="store_true", help="Rapporten som Markdown, till exempel för en utkast-PR")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_recheck)
 
     mcp_common = argparse.ArgumentParser(add_help=False, parents=[common])
     mcp_common.add_argument("--export", help=f"Exportfil (standard: <paket>/{DEFAULT_OUT})")

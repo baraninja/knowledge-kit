@@ -15,7 +15,7 @@ cd knowledge-kit
 kp --version
 ```
 
-Starta en ny Claude Code-session efteråt, så att de fyra kommandona syns.
+Starta en ny Claude Code-session efteråt, så att de fem kommandona syns.
 
 ## 2. Skapa paketet
 
@@ -91,3 +91,8 @@ användarna får.
 Publiceringen är ett eget steg som ni väljer: `/distribute-knowledge-package ./mitt-paket publicera`.
 Då kontrolleras leveransen igen, och publiceringen förs in i `distribution/publiceringar.yaml`. Checka in
 paketet i git, så att det syns vilken utgåva som är publicerad och var.
+
+## 8. Håll paketet aktuellt
+
+`/maintain-knowledge-package ./mitt-paket` kontrollerar uppgifterna mot källorna igen när granskningsdatumen
+närmar sig. Den kan också köras schemalagt. Se [underhåll](underhall.md).
