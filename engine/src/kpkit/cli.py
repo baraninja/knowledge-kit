@@ -12,7 +12,18 @@ from . import __version__
 from .export import DEFAULT_OUT, ValidationFailed, build_export, write_export
 from .loader import PackageNotFound, find_package_root, load_package
 from .reviews import import_reviews, render_import
-from .rules import fingerprint, labels, needs_recheck, questions, review_by_effective, review_state, status, today_in, validity
+from .rules import (
+    fingerprint,
+    labels,
+    needs_recheck,
+    question_state,
+    questions,
+    review_by_effective,
+    review_state,
+    status,
+    today_in,
+    validity,
+)
 from .validate import validate_package
 
 
@@ -94,9 +105,9 @@ def cmd_status(args) -> int:
         if not q["linked"]:
             print(f"  - {q['text']}")
             continue
-        open_now = [o for o in q["open"] if oq_status.get(o) == "open"]
-        state = ("besvarad" if q["answered_by"] and not open_now else "delvis besvarad" if q["answered_by"] or q["open"]
-                 else "inte besvarad")
+        state = {"answered": "besvarad", "partly": "delvis besvarad", "unanswered": "inte besvarad"}[question_state(q, oq_status)]
+        if q["open_as_answer"]:
+            state += " (svaret är de öppna frågorna)"
         print(f"  - [{q['id']}] {q['text']} – {state}")
         for fid in q["answered_by"]:
             print(f"      uppgift {fid}: {lab['status'].get(st.get(fid, ''), 'okänd uppgift')}")

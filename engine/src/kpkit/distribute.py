@@ -187,7 +187,13 @@ def knowledge_markdown(export: dict[str, Any]) -> dict[str, str]:
     state = {"answered": "besvarad", "partly": "delvis besvarad", "unanswered": "inte besvarad", "not_linked": "inte kopplad"}
     for q in export.get("questions") or []:
         ids = ", ".join(f"`{a['id']}`" for a in q["answered_by"])
-        notes.append(f"- {q['text']} – {state[q['state']]}" + (f" ({ids})" if ids else ""))
+        opens = ", ".join(f"`{o['id']}`" for o in q.get("open") or [])
+        if q.get("open_as_answer"):
+            notes.append(f"- {q['text']} – svaret är de öppna frågorna ({opens or 'inga kopplade'})"
+                         + (f"; se också {ids}" if ids else ""))
+        else:
+            notes.append(f"- {q['text']} – {state[q['state']]}" + (f" ({ids})" if ids else "")
+                         + (f"; öppna frågor: {opens}" if opens else ""))
     return {"kunskap.md": "\n".join(out), "kallor.md": "\n".join(src) + "\n", "oppna-fragor.md": "\n".join(notes) + "\n"}
 
 

@@ -15,7 +15,7 @@ from typing import Any
 
 from . import EXPORT_FORMAT, EXPORT_FORMAT_VERSION, __version__
 from .loader import Package
-from .rules import fingerprint, labels, questions, release_id, review_by_effective, review_state, status
+from .rules import fingerprint, labels, question_state, questions, release_id, review_by_effective, review_state, status
 from .validate import Report, validate_package
 
 DEFAULT_OUT = Path("dist") / "knowledge-export.json"
@@ -79,10 +79,9 @@ def _questions(m: dict[str, Any], facts: list[dict[str, Any]], pkg: Package) -> 
     for q in questions(m):
         answered = [{"id": fid, "title": by_id[fid]["title"], "status": by_id[fid]["status"]} for fid in q["answered_by"] if fid in by_id]
         opens = [{"id": o, "question": oq[o]["question"], "status": oq[o]["status"]} for o in q["open"] if o in oq]
-        state = ("not_linked" if not q["linked"] else "answered" if answered and not any(o["status"] == "open" for o in opens)
-                 else "partly" if answered or opens else "unanswered")
+        state = question_state({**q, "answered_by": [a["id"] for a in answered]}, {k: v["status"] for k, v in oq.items()})
         out.append({"id": q["id"], "text": q["text"], "linked": q["linked"], "state": state,
-                    "answered_by": answered, "open": opens})
+                    "open_as_answer": q["open_as_answer"], "answered_by": answered, "open": opens})
     return out
 
 

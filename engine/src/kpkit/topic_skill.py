@@ -160,7 +160,8 @@ ANSWER_RULES = """## Så här svarar du
    - `basis: synthesis`: uppgiften sammanställer flera källhänvisningar. Säg det, och nämn källorna.
    - `observed_on`: uppgiften beskriver läget en viss dag. Ange datumet.
 5. **Öppna frågor och källkonflikter.** Om uppgiften har en öppen fråga eller en källkonflikt nämner du
-   den.
+   den. Är frågan en sådan som de öppna frågorna besvarar, till exempel vad som behöver tas reda på,
+   återger du de öppna frågorna som svaret.
 6. **Om underlaget inte räcker** säger du det tydligt. Det gäller när det inte finns några träffar,
    när frågan ligger utanför täckningen eller när uppgiften saknar stöd i källan. Hänvisa då vidare
    enligt paketets avgränsning ovan. Fyll inte i med allmän kunskap som om den kom från paketet.

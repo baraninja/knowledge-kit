@@ -192,8 +192,9 @@ sökvägen så att användaren kan lägga in filen. Säg det tydligt i redovisni
 ### 5. Koppla frågorna, skriv README, validera och redovisa
 
 - **Frågorna.** Ge varje fråga i `coverage.questions` en lista `answered_by` med de uppgifter som
-  besvarar den och en lista `open` med de öppna frågor som besvarar den eller står i vägen för ett svar.
-  En fråga som bara öppna frågor kan besvara, till exempel "vad behöver man ta reda på", får bara `open`.
+  besvarar den och en lista `open` med de öppna frågor som står i vägen för ett svar. En fråga vars svar
+  *är* de öppna frågorna, till exempel "vad behöver man ta reda på innan man går vidare", får `open` med
+  dem och `open_as_answer: true`. Den räknas då som besvarad.
 - **README.** Fyll i avsnittet *Om paketet* i `<målkatalog>/README.md` med syfte, målgrupp och frågorna
   med egna ord. Avsnitt som står mellan `<!-- kp:namn … -->` och `<!-- /kp:namn -->` skrivs av `kp connect`,
   som också uppdaterar dem när motorn får en ny text. Ändra dem inte, för då uppdateras de inte längre. Resten av README är ditt.

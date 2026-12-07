@@ -273,3 +273,26 @@ def test_progress_sees_the_review_web_section_with_a_hash(pkg_dir):
     from kpkit.scaffold import connect_review_web
     connect_review_web(pkg_dir)
     assert steps(pkg_dir)["granskningswebb"] == "klart"
+
+
+def test_a_question_whose_answer_is_the_open_questions(pkg_dir, capsys):
+    from kpkit.rules import question_state
+    q = {"linked": True, "answered_by": [], "open": ["oq-a"]}
+    assert question_state(q, {"oq-a": "open"}) == "partly"
+    assert question_state({**q, "open_as_answer": True}, {"oq-a": "open"}) == "answered"
+    assert question_state({**q, "open_as_answer": True, "open": []}, {}) == "unanswered"
+    assert question_state({**q, "answered_by": ["f"]}, {"oq-a": "answered"}) == "answered"
+    m = pkg_dir / "knowledge-package.yaml"
+    data = yaml.safe_load(m.read_text(encoding="utf-8"))
+    oq = yaml.safe_load((pkg_dir / "notes" / "open-questions.yaml").read_text(encoding="utf-8"))
+    assert oq, "the fixture has an open question"
+    data["coverage"]["questions"].append({"id": "ta-reda-pa", "text": "Vad behöver man ta reda på?",
+                                          "open": [oq[0]["id"]], "open_as_answer": True})
+    m.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    assert main(["validate", "-C", str(pkg_dir), "--today", TODAY]) == 0
+    main(["status", "-C", str(pkg_dir), "--today", TODAY])
+    assert "ta-reda-pa] Vad behöver man ta reda på? – besvarad (svaret är de öppna frågorna)" in capsys.readouterr().out
+    main(["build", "-C", str(pkg_dir), "--today", TODAY])
+    export = json.loads((pkg_dir / "dist" / "knowledge-export.json").read_text(encoding="utf-8"))
+    q = next(q for q in export["questions"] if q["id"] == "ta-reda-pa")
+    assert q["state"] == "answered" and q["open_as_answer"] is True

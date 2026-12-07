@@ -110,7 +110,11 @@
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9-]*$"
                     },
-                    "description": "Open questions that answer it, or that stand in the way of an answer."
+                    "description": "Open questions that stand in the way of an answer, or, with open_as_answer, that are the answer."
+                  },
+                  "open_as_answer": {
+                    "type": "boolean",
+                    "description": "The open questions are the answer (for example: what must be found out before going on). The question then counts as answered when it has open questions, whether or not they are still open."
                   }
                 }
               }
