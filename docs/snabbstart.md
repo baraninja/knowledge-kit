@@ -25,9 +25,10 @@ Starta Claude Code i den mapp där paketet ska ligga och skriv:
 /create-knowledge-package ./mitt-paket ämne="…" målgrupp="…" avgränsning="…" källor="https://… https://…" organisation="Exempelkommunen"
 ```
 
-Skillen skapar paketet från mallen, läser källorna, skriver 5–15 uppgifter med exakta källhänvisningar
-och citat, kontrollerar citaten mot källtexterna och bygger en första utgåva. Alla uppgifter är då
-kontrollerade av en AI-agent, men inte granskade av en människa.
+Skillen skapar paketet från mallen och hämtar källornas egen text, även PDF, med `kp snapshot`. Den
+skriver 5–15 uppgifter med exakta källhänvisningar och citat, kontrollerar citaten mot textkopiorna och
+bygger en första utgåva. Alla uppgifter är då kontrollerade av en AI-agent, men inte granskade av en
+människa. Ange startsidor som källor. Skillen följer länkarna till de sidor och dokument som behövs.
 
 ## 3. Se var arbetet står
 
@@ -48,7 +49,8 @@ fortsätta där arbetet slutade.
 1. Den sakkunniga öppnar granskningswebben, markerar varje uppgift **Stämmer**, **Fel** eller
    **Oklart** och väljer *Exportera bedömningar*.
 2. Spara filen i paketmappen som `granskning-<namn>.json`. `kp progress` ser då att den inte är införd.
-3. Be Claude föra in granskningen, eller kör själv:
+3. Be Claude föra in granskningen. Claude visar då först en torrkörning och granskarens namn. Du kan
+   också köra kommandona själv:
 
    ```sh
    kp review import granskning-<namn>.json -C ./mitt-paket            # torrkörning
@@ -78,8 +80,11 @@ hur den installeras. Före granskningen blir den en *testutgåva*, och ämnesski
 | Form | Så provar ni |
 |---|---|
 | Copilot-ZIP | Ladda upp ZIP-filen i Copilot Chat: Agenter > Fler agenter > Lägg till > Ladda upp skill |
-| Claude Code-plugin | `claude plugin marketplace add <leverans>/marketplace` och `claude plugin install <paket-id>@<paket-id>-katalog` |
+| Claude Code-plugin | `claude plugin marketplace add <leverans>/marketplace` och `claude plugin install <paket-id>@<paket-id>-katalog`. Mottagaren behöver uv. Motorn hämtas från GitHub vid första starten. |
 | Fjärr-MCP | `docker compose up -d --build` i `<leverans>/kit`, och anslut med `connect/claude-code.mcp.json` |
+
+Utgåve-ID:t står i leveransen och i varje svar från MCP-servern. Det visar exakt vilket innehåll
+användarna får.
 
 ## 7. Publicera, när ni är redo
 
