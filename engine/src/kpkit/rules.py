@@ -18,7 +18,7 @@ from .loader import Fact, Package
 
 # Fields that say who checked a fact, when, or how it is filed. Changing them does not change what the
 # fact says, so they are left out of the fingerprint and do not call for a new human review.
-FINGERPRINT_EXCLUDED = ("check", "review_by", "topics", "related")
+FINGERPRINT_EXCLUDED = ("check", "review_by", "topics", "related", "aliases")
 # The parts of a source register entry that identify the source. accessed_on, review_by and notes are
 # bookkeeping and are left out.
 SOURCE_IDENTITY = ("id", "publisher", "title", "url", "kind", "edition")
@@ -129,6 +129,19 @@ def status(check_status: str, rstate: str) -> str:
             "unsupported": "unsupported", "conflict": "source_conflict", "not_checked": "not_checked"}[check_status]
 
 
+def questions(manifest: dict[str, Any]) -> list[dict[str, Any]]:
+    """coverage.questions as objects. A plain-text question gets an id from its position (q1, q2 …) and no
+    links to facts or open questions."""
+    out = []
+    for i, q in enumerate((manifest.get("coverage") or {}).get("questions") or [], start=1):
+        if isinstance(q, str):
+            out.append({"id": f"q{i}", "text": q, "answered_by": [], "open": [], "linked": False})
+        else:
+            out.append({"id": q["id"], "text": q["text"], "answered_by": list(q.get("answered_by") or []),
+                        "open": list(q.get("open") or []), "linked": True})
+    return out
+
+
 LABELS: dict[str, dict[str, dict[str, str]]] = {
     "sv": {
         "status": {
@@ -149,6 +162,8 @@ LABELS: dict[str, dict[str, dict[str, str]]] = {
         "validity": {"not_yet_valid": "Gäller ännu inte", "valid": "Gäller", "expired": "Har upphört att gälla",
                      "unbounded": "Ingen giltighetsperiod angiven"},
         "needs_recheck": "Granskningsdatumet har passerat – kontrollera mot källan igen",
+        "basis": {"direct": "Står i källan", "synthesis": "Sammanställd ur flera källhänvisningar"},
+        "observed_on": "Beskriver läget den",
     },
     "en": {
         "status": {
@@ -169,6 +184,8 @@ LABELS: dict[str, dict[str, dict[str, str]]] = {
         "validity": {"not_yet_valid": "Not yet in force", "valid": "In force", "expired": "No longer in force",
                      "unbounded": "No validity period given"},
         "needs_recheck": "The review date has passed – check against the source again",
+        "basis": {"direct": "Stated in the source", "synthesis": "Put together from several citations"},
+        "observed_on": "Describes the state on",
     },
 }
 

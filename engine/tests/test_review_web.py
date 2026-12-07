@@ -67,7 +67,7 @@ def test_review_cycle_in_browser(site, page, tmp_path):
     assert page.inner_text("#release") == export["release_id"]
     assert page.inner_text("#today") == DAY
     detail = page.inner_text("#detail")
-    assert "datum-paskdagen" in detail and "sfs-1989-253 · lagrum 2 §" in detail and "Sveriges riksdag" in detail
+    assert "datum-paskdagen" in detail and "sfs-1989-253 · bestämmelse 2 §" in detail and "Sveriges riksdag" in detail
     assert "Ingen mänsklig granskning ännu." in detail
 
     # Content is shown as text, never run as HTML.
@@ -165,3 +165,35 @@ def test_static_site(tmp_path):
     build(pkg)
     out = write_site(pkg / "dist" / "knowledge-export.json", tmp_path / "site")
     assert {p.name for p in out.iterdir()} == {"index.html", "app.js", "app.css", "dates.js", "export.json", "robots.txt"}
+
+
+def test_markdown_lists_and_emphasis_are_shown_safely(tmp_path, page):
+    pkg = tmp_path / "pkg"
+    shutil.copytree(FIXTURE, pkg)
+    f = pkg / "facts" / "datum-paskdagen.md"
+    f.write_text(f.read_text(encoding="utf-8") + (
+        "\nVillkoren är:\n\n- **minst** sex månader\n- utan *fackets* samtycke,\n  fortsatt rad\n\n"
+        "1. första `steg`\n2. andra <script>document.body.dataset.xss=1</script>\n"), encoding="utf-8")
+    text = f.read_text(encoding="utf-8")
+    f.write_text(text.replace("  checked_by: agent\n", "  checked_by: agent\n  basis: synthesis\n  note: Två ställen.\n")
+                 .replace("citations:\n", 'citations:\n  - source: sfs-1989-253\n    locator: {kind: provision, value: "1 §"}\n')
+                 .replace("title: Hur påskdagen bestäms\n", "title: Hur påskdagen bestäms\nobserved_on: 2026-12-01\n"),
+                 encoding="utf-8")
+    build(pkg)
+    httpd = make_server(pkg / "dist" / "knowledge-export.json", port=0)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        open_fact(page, f"http://127.0.0.1:{httpd.server_port}/?idag={DAY}", "datum-paskdagen")
+        items = page.locator(".statement ul li").all_inner_texts()
+        assert items == ["minst sex månader", "utan fackets samtycke, fortsatt rad"]
+        assert page.inner_text(".statement ul li strong") == "minst" and page.inner_text(".statement ul li em") == "fackets"
+        assert page.locator(".statement ol li").count() == 2 and page.inner_text(".statement ol li code") == "steg"
+        assert "<script>" in page.inner_text(".statement ol") and page.evaluate("document.body.dataset.xss") is None
+        assert "**" not in page.inner_text(".statement")
+        detail = page.inner_text("#detail")
+        assert "bestämmelse 2 §" in detail and "lagrum" not in detail
+        assert "Sammanställd ur flera källhänvisningar" in detail and "Beskriver läget den 2026-12-01" in detail
+        assert page.errors == []
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

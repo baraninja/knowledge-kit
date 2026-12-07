@@ -13,7 +13,7 @@ from packaging.version import Version
 from . import SCHEMA_VERSION, __version__
 from .loader import Package, load_schema
 from .reviews import record_id
-from .rules import needs_recheck, parse_date, review_by_effective
+from .rules import needs_recheck, parse_date, questions, review_by_effective
 
 
 @dataclass
@@ -140,6 +140,13 @@ def validate_package(pkg: Package, today: dt.date) -> Report:
             rep.errors.append(f"{name}: check.status {check['status']} kräver en förklaring i check.note")
         if parse_date(check["checked_on"]) > today:
             rep.errors.append(f"{name}: check.checked_on ligger i framtiden")
+        if check.get("basis") == "synthesis":
+            if len(d["citations"]) < 2:
+                rep.errors.append(f"{name}: check.basis synthesis kräver minst två källhänvisningar")
+            if not check.get("note"):
+                rep.errors.append(f"{name}: check.basis synthesis kräver en förklaring i check.note av hur källorna har sammanställts")
+        if d.get("observed_on") and parse_date(d["observed_on"]) > today:
+            rep.errors.append(f"{name}: observed_on ligger i framtiden")
         _check_date_order(name, check["checked_on"], d.get("review_by"), "review_by ligger före check.checked_on", rep)
         _check_date_order(name, d.get("valid_from"), d.get("valid_to"), "valid_to ligger före valid_from", rep)
         if check["status"] == "conflict" and not any(fid in (c.get("facts") or []) for c in pkg.conflicts if isinstance(c, dict)):
@@ -177,6 +184,24 @@ def validate_package(pkg: Package, today: dt.date) -> Report:
                 rep.errors.append(f"{fname}: {iid}: en löst konflikt kräver preferred_source och explanation")
             if it.get("status") == "answered" and not it.get("answer"):
                 rep.errors.append(f"{fname}: {iid}: en besvarad fråga kräver answer")
+
+    # Questions in the manifest, when they are tied to facts and open questions
+    open_ids = {q["id"] for q in pkg.open_questions if isinstance(q, dict) and "id" in q}
+    qseen: set[str] = set()
+    for q in questions(m):
+        if not q["linked"]:
+            continue
+        if q["id"] in qseen:
+            rep.errors.append(f"knowledge-package.yaml: coverage.questions: ID {q['id']!r} förekommer mer än en gång")
+        qseen.add(q["id"])
+        for f in q["answered_by"]:
+            if f not in pkg.facts:
+                rep.errors.append(f"knowledge-package.yaml: coverage.questions {q['id']}: answered_by hänvisar till okänd uppgift {f!r}")
+        for o in q["open"]:
+            if o not in open_ids:
+                rep.errors.append(f"knowledge-package.yaml: coverage.questions {q['id']}: open hänvisar till okänd öppen fråga {o!r}")
+        if not q["answered_by"] and not q["open"]:
+            rep.warnings.append(f"knowledge-package.yaml: coverage.questions {q['id']}: varken uppgifter eller öppna frågor besvarar frågan")
 
     # Review records
     rv = _validator("review-record.schema.json")

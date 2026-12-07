@@ -1,6 +1,6 @@
 """Engine for source-backed knowledge packages: one place for the rules every interface shares."""
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 SCHEMA_VERSION = "1.0"
 EXPORT_FORMAT = "knowledge-package-export"

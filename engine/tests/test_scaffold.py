@@ -112,3 +112,57 @@ def test_review_web_check(tmp_path):
     assert main(["build", "-C", str(tmp_path / "p"), "--today", "2026-12-06"]) == 0
     res = check(tmp_path / "p" / "dist" / "knowledge-export.json")
     assert res["ok"] and res["release_id_served"] == res["release_id_export"] and res["facts"] == 6
+
+
+def test_git_template_reached_through_another_path_is_still_git(git_template, tmp_path):
+    """git prints the work tree in its own form (C:/Users/... on Windows, the real path behind a link here);
+    the template must still be read at a tag."""
+    link = tmp_path / "lank-till-mallen"
+    link.symlink_to(git_template, target_is_directory=True)
+    res = new_package(tmp_path / "c", link, "v0.1.0")
+    assert res["template_source"]["ref"] == "v0.1.0" and res["template_source"]["commit"]
+    assert not (tmp_path / "c" / "UNCOMMITTED.md").exists()
+
+
+def test_plain_folder_template_gives_its_version(tmp_path):
+    t = tmp_path / "mall"
+    t.mkdir()
+    (t / "knowledge-package.yaml").write_text((Path(__file__).parent / "fixtures" / "helgdagar" / "knowledge-package.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    (t / "TEMPLATE_VERSION").write_text("0.9.0\n", encoding="utf-8")
+    res = new_package(tmp_path / "p", t)
+    assert res["template_version"] == "0.9.0" and res["template_source"]["ref"] is None
+    assert not (tmp_path / "p" / "TEMPLATE_VERSION").exists()
+    assert yaml.safe_load((tmp_path / "p" / "knowledge-package.yaml").read_text(encoding="utf-8"))["template_version"] == "0.9.0"
+
+
+def _template_with_readmes(tmp_path):
+    t = tmp_path / "mall"
+    t.mkdir()
+    (t / "knowledge-package.yaml").write_text((Path(__file__).parent / "fixtures" / "helgdagar" / "knowledge-package.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    (t / "README.md").write_text("# Mall för källbelagda kunskapspaket\n", encoding="utf-8")
+    (t / "PACKAGE_README.md").write_text("# {{title}}\n\nPaket-ID: `{{id}}`.\n", encoding="utf-8")
+    (t / "FORMAT.md").write_text("# Formatet\n", encoding="utf-8")
+    return t
+
+
+def test_package_readme_comes_from_package_readme(tmp_path):
+    t = _template_with_readmes(tmp_path)
+    res = new_package(tmp_path / "p", t, fields={"id": "mitt-paket", "title": "Mitt paket"})
+    p = tmp_path / "p"
+    assert (p / "README.md").read_text(encoding="utf-8") == "# Mitt paket\n\nPaket-ID: `mitt-paket`.\n"
+    assert (p / "FORMAT.md").exists() and not (p / "PACKAGE_README.md").exists()
+    assert "README.md" in res["copied"]
+
+
+def test_template_readme_from_use_this_template_is_replaced_but_own_readme_kept(tmp_path):
+    t = _template_with_readmes(tmp_path)
+    a = tmp_path / "a"
+    a.mkdir()
+    (a / "README.md").write_text("# Mall för källbelagda kunskapspaket\n", encoding="utf-8")  # unchanged template README
+    new_package(a, t, fields={"id": "a", "title": "Paket A"})
+    assert (a / "README.md").read_text(encoding="utf-8").startswith("# Paket A")
+    b = tmp_path / "b"
+    b.mkdir()
+    (b / "README.md").write_text("# Min egen text\n", encoding="utf-8")
+    res = new_package(b, t, fields={"id": "b", "title": "Paket B"})
+    assert (b / "README.md").read_text(encoding="utf-8") == "# Min egen text\n" and "README.md" in res["kept"]

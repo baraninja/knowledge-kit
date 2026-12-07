@@ -1,8 +1,7 @@
 ---
 name: create-knowledge-review-web
-description: Kopplar den gemensamma granskningswebben till ett befintligt kunskapspaket. Bygger exporten, dokumenterar granskningsflödet i paketet, startar webben lokalt och kontrollerar att den visar samma utgåve-ID som exporten. Granskaren markerar Stämmer, Fel eller Oklart, och bedömningarna förs in med en import som torrkörs först.
+description: Kopplar den gemensamma granskningswebben till ett befintligt kunskapspaket, alltså en mapp med knowledge-package.yaml. Bygger exporten, dokumenterar granskningsflödet i paketet och provkör webben lokalt. Granskaren markerar Stämmer, Fel eller Oklart, och bedömningarna förs in med en import som torrkörs först. Använd bara när användaren uttryckligen ber om att granska ett kunskapspaket eller sätta upp granskningswebben för det.
 argument-hint: <paketsökväg> [port=8765]
-disable-model-invocation: true
 allowed-tools: Bash(kp *) Bash(curl -s http://127.0.0.1:*) Read
 ---
 
@@ -38,15 +37,16 @@ Beskrivningen finns i `engine/docs/review-web.md` i knowledge-kit. Publik vägle
    Kommandot startar webben en kort stund på en ledig port, hämtar sidan och `export.json`, jämför
    utgåve-ID:t med exporten och stänger sedan. Resultatet ska vara `"ok": true`.
 
-4. **Starta webben för användaren**, men bara i en interaktiv session. Kör den som en
-   **bakgrundsprocess**, så att sessionen inte låses:
+4. **Starta webben för användaren**, men bara om användaren har bett om att få granska nu, och bara i
+   en interaktiv session. Kör den som en **bakgrundsprocess**, så att sessionen inte låses:
    ```sh
    kp review-web -C P --port <port>
    ```
    Om porten är upptagen provar du nästa port. Kontrollera att servern svarar med
    `curl -s http://127.0.0.1:<port>/export.json` och att `release_id` är detsamma som i
-   `P/dist/knowledge-export.json`. I en körning utan gränssnitt (`claude -p`) startar du inte servern.
-   Ge i stället kommandot till användaren, eftersom körningen annars väntar på servern.
+   `P/dist/knowledge-export.json`. I en körning utan gränssnitt (`claude -p`), eller när du kör skillen
+   som en del av ett större uppdrag, startar du inte servern. Ge i stället kommandot till användaren.
+   Annars väntar körningen på servern.
 
 ## Redovisa
 
@@ -73,4 +73,4 @@ Redovisa följande för användaren:
 ## Om kommandot körs igen
 
 Exporten byggs på nytt, men utgåve-ID:t ändras bara om innehållet har ändrats. README och `.gitignore`
-ändras inte, och webben startas igen.
+ändras inte. Webben startas igen om användaren har bett om det.

@@ -3,13 +3,14 @@
 Works on a COPY of the package, with the reviewer 'e2e-test', so the package itself never gets a human
 review that no human made. Uses the installed `kp`, a real MCP stdio session and headless Chromium.
 
-    uv run --project engine --group browser python scripts/e2e_review_cycle.py <package> <fact-id> <workdir>
+    uv run --project engine --extra mcp --group browser python scripts/e2e_review_cycle.py <package> <fact-id> <workdir>
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import shutil
 import socket
@@ -22,6 +23,8 @@ from pathlib import Path
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from playwright.sync_api import sync_playwright
+
+from kpkit.mcp_setup import resolve_entry
 
 PKG, FACT, WORK = Path(sys.argv[1]).resolve(), sys.argv[2], Path(sys.argv[3]).resolve()
 KP = shutil.which("kp") or sys.exit("kp finns inte i PATH – kör install.sh")
@@ -37,7 +40,8 @@ def say(msg: str) -> None:
 
 
 def kp(*args: str, check: bool = True) -> str:
-    out = subprocess.run([KP, *args], capture_output=True, text=True)
+    # kp writes UTF-8; read it as UTF-8 whatever the system code page is (cp1252 on Windows)
+    out = subprocess.run([KP, *args], capture_output=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     if check and out.returncode != 0:
         raise SystemExit(f"kp {' '.join(args)} misslyckades:\n{out.stdout}\n{out.stderr}")
     return out.stdout
@@ -50,9 +54,10 @@ def export() -> dict:
 def mcp_get_fact() -> dict:
     """A fresh MCP session, as a client would start it from .mcp.json (kp mcp-config)."""
     entry = json.loads(kp("mcp-config", "-C", str(W), "--json"))["entry"]
+    command, args, env, cwd = resolve_entry(entry, W)  # expand ${CLAUDE_PROJECT_DIR:-.} as Claude Code does
 
     async def go():
-        async with stdio_client(StdioServerParameters(command=entry["command"], args=entry["args"])) as (r, w):
+        async with stdio_client(StdioServerParameters(command=command, args=args, env=env, cwd=cwd)) as (r, w):
             async with ClientSession(r, w) as s:
                 await s.initialize()
                 res = await s.call_tool("get_fact", {"fact_id": FACT})
@@ -83,7 +88,7 @@ say("## 1. Bygg")
 say("```\n" + kp("build", "-C", str(W)).strip() + "\n```")
 e1 = export()
 
-server = subprocess.Popen([KP, "review-web", "-C", str(W), "--port", str(PORT)], stdout=subprocess.PIPE, text=True)
+server = subprocess.Popen([KP, "review-web", "-C", str(W), "--port", str(PORT)], stdout=subprocess.PIPE, encoding="utf-8")
 time.sleep(1.0)
 URL = f"http://127.0.0.1:{PORT}/"
 try:
@@ -117,7 +122,7 @@ try:
             page.click("#export")
         review_file = WORK / "granskning-e2e.json"
         dl.value.save_as(review_file)
-        say(f"  Exporterad fil: {review_file.name} ({len(json.loads(review_file.read_text())['items'])} bedömning)")
+        say(f"  Exporterad fil: {review_file.name} ({len(json.loads(review_file.read_text(encoding='utf-8'))['items'])} bedömning)")
         dry = kp("review", "import", str(review_file), "-C", str(W))
         say("```\n" + dry.strip() + "\n```")
         check("Torrkörning: 1" in dry and not list((W / "reviews").rglob("*.json")), "torrkörningen skriver inget")

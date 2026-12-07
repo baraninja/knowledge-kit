@@ -1,8 +1,7 @@
 ---
 name: create-knowledge-mcp
-description: Kopplar en skrivskyddad MCP-server (search_facts, get_fact, get_source, get_package_info) till ett befintligt kunskapspaket. Validerar och bygger exporten, skriver klientkonfigurationen i paketets .mcp.json utan att dubblera eller skriva över, och provkör servern med riktiga MCP-anrop.
+description: Kopplar en skrivskyddad MCP-server (search_facts, get_fact, get_source, get_package_info) till ett befintligt kunskapspaket, alltså en mapp med knowledge-package.yaml. Validerar och bygger exporten, skriver en flyttbar post i paketets .mcp.json utan att dubblera eller skriva över, och provkör servern med riktiga MCP-anrop. Använd bara när användaren uttryckligen ber om att koppla, sätta upp eller provköra MCP för ett kunskapspaket, inte för andra MCP-servrar.
 argument-hint: <paketsökväg>
-disable-model-invocation: true
 allowed-tools: Bash(kp *) Read
 ---
 
@@ -29,8 +28,12 @@ export, `P/dist/knowledge-export.json`. Svaren beskrivs i `engine/docs/mcp.md` i
    kp mcp-config -C P
    kp mcp-config -C P --write
    ```
-   Kommandot lägger servern `kp-<paket-id>` i `P/.mcp.json` och rör inga andra servrar i filen.
+   Kommandot lägger servern `kp-<paket-id>` i `P/.mcp.json` och rör inga andra servrar i filen. Posten
+   är `kp mcp -C ${CLAUDE_PROJECT_DIR:-.}` och innehåller ingen sökväg från den här datorn. Filen kan
+   därför checkas in och fungerar för alla som har `kp` installerat.
    - *finns redan med samma inställningar:* ingenting ändras. Det är det normala när kommandot körs igen.
+   - *har skrivits över:* posten kom från en äldre version av `kp` och hade sökvägar från en viss dator.
+     Den ersätts automatiskt. Säg det i redovisningen.
    - *skiljer sig (kod 3):* posten har ändrats, kanske för hand. Visa skillnaden och fråga användaren om
      den ska skrivas över (`--force`). Utan ett ja lämnar du den som den är.
 
@@ -56,9 +59,11 @@ Redovisa följande för användaren:
 
 - Serverns namn, konfigurationsfilen och vad som hände med den (tillagd, oförändrad eller lämnad orörd).
 - Resultatet av `kp mcp-check`: utgåve-ID, verktyg och ett exempel på ett svar.
-- **Att aktivera servern.** Starta Claude Code i `P` och godkänn projektservern, eller öppna `/mcp`. För
-  att använda servern i andra projekt kan användaren lägga till samma kommando som står i `.mcp.json`
-  med `claude mcp add --scope user …`. Gör inte det själv.
+- **Att aktivera servern.** Starta Claude Code i `P` och godkänn projektservern, eller öppna `/mcp`.
+- **I andra projekt eller i Claude Desktop** behövs absoluta sökvägar, eftersom de klienterna inte
+  startar servern i paketet. `kp mcp-config -C P --absolute --config <fil>` skriver en sådan post, och
+  `claude mcp add --scope user kp-<id> -- kp mcp -C P` lägger till den för användaren. Gör inte det
+  själv utan att användaren ber om det.
 - **En ny utgåva.** Efter en ändring räcker det att köra `kp build -C P`. Servern läser den nya exporten
   vid nästa anrop, utan omstart.
 - Att servern är skrivskyddad, körs lokalt och inte är publicerad.

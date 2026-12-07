@@ -15,7 +15,7 @@ from typing import Any
 
 from . import EXPORT_FORMAT, EXPORT_FORMAT_VERSION, __version__
 from .loader import Package
-from .rules import fingerprint, labels, release_id, review_by_effective, review_state, status
+from .rules import fingerprint, labels, questions, release_id, review_by_effective, review_state, status
 from .validate import Report, validate_package
 
 DEFAULT_OUT = Path("dist") / "knowledge-export.json"
@@ -53,6 +53,8 @@ def fact_entry(pkg: Package, fid: str, records: list[dict[str, Any]]) -> dict[st
         "review_by_effective": review_by_effective(d, sources),
         "valid_from": d.get("valid_from"),
         "valid_to": d.get("valid_to"),
+        "observed_on": d.get("observed_on"),
+        "aliases": d.get("aliases") or [],
         "related": d.get("related") or [],
         "fingerprint": fp,
         "review": {
@@ -67,6 +69,21 @@ def fact_entry(pkg: Package, fid: str, records: list[dict[str, Any]]) -> dict[st
         "open_questions": questions,
         "file": pkg.rel(fact.path),
     }
+
+
+def _questions(m: dict[str, Any], facts: list[dict[str, Any]], pkg: Package) -> list[dict[str, Any]]:
+    """Each question in coverage.questions with the facts and open questions that answer it, and their status."""
+    by_id = {f["id"]: f for f in facts}
+    oq = {q["id"]: q for q in pkg.open_questions}
+    out = []
+    for q in questions(m):
+        answered = [{"id": fid, "title": by_id[fid]["title"], "status": by_id[fid]["status"]} for fid in q["answered_by"] if fid in by_id]
+        opens = [{"id": o, "question": oq[o]["question"], "status": oq[o]["status"]} for o in q["open"] if o in oq]
+        state = ("not_linked" if not q["linked"] else "answered" if answered and not any(o["status"] == "open" for o in opens)
+                 else "partly" if answered or opens else "unanswered")
+        out.append({"id": q["id"], "text": q["text"], "linked": q["linked"], "state": state,
+                    "answered_by": answered, "open": opens})
+    return out
 
 
 def build_export(pkg: Package, today: dt.date, built_at: str | None = None) -> dict[str, Any]:
@@ -88,7 +105,8 @@ def build_export(pkg: Package, today: dt.date, built_at: str | None = None) -> d
         "engine_version": __version__,
         "package": {k: m.get(k) for k in ("id", "title", "purpose", "audience", "language", "timezone", "owner",
                                           "schema_version", "template_version", "engine", "coverage", "topics",
-                                          "fact_types", "review_policy") if k in m},
+                                          "search_aliases", "fact_types", "review_policy") if k in m},
+        "questions": _questions(m, facts, pkg),
         "labels": labels(m["language"]),
         "summary": {
             "facts": len(facts),

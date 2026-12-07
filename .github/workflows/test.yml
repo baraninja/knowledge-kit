@@ -7,20 +7,83 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONIOENCODING: utf-8
     defaults:
       run:
-        working-directory: engine
+        working-directory: knowledge-kit/engine
     steps:
       - uses: actions/checkout@v7
+        with:
+          path: knowledge-kit
+      - uses: actions/checkout@v7  # the template, next to the toolkit, for the tests that read it
+        with:
+          repository: baraninja/knowledge-package-template
+          path: knowledge-package-template
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.13"
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
-      - run: uv sync --group browser
+      - run: uv sync --extra mcp --group browser
       - run: uv run playwright install --with-deps chromium
-      - run: uv run --group browser pytest -q
+      - run: uv run --extra mcp --group browser pytest -q -rs
       - run: node --test "tests/js/*.test.mjs"
       - run: uvx ruff check .
+        if: runner.os == 'Linux'
+
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: knowledge-kit
+      - uses: actions/checkout@v7
+        with:
+          repository: baraninja/knowledge-package-template
+          path: knowledge-package-template
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Installera två gånger (bash)
+        if: runner.os != 'Windows'
+        run: ./knowledge-kit/install.sh && ./knowledge-kit/install.sh
+      - name: Installera två gånger (PowerShell)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./knowledge-kit/install.ps1
+          ./knowledge-kit/install.ps1
+      - name: Skapa ett paket och prova MCP och granskningswebben
+        shell: bash
+        run: |
+          export PATH="$(uv tool dir --bin):$PATH"
+          test -f ~/.claude/skills/create-knowledge-mcp/SKILL.md
+          kp new "$RUNNER_TEMP/paket" --id ci-paket --title "CI-paket"
+          grep -q 'ref: ' "$RUNNER_TEMP/paket/knowledge-package.yaml"
+          code=0; kp new "$RUNNER_TEMP/paket" --id ci-paket || code=$?; test "$code" -eq 3
+          cp -r knowledge-package-template/examples/allmanna-helgdagar "$RUNNER_TEMP/exempel"
+          kp build -C "$RUNNER_TEMP/exempel"
+          kp search "påskdagen" -C "$RUNNER_TEMP/exempel" | grep -q datum-paskdagen
+          kp mcp-config -C "$RUNNER_TEMP/exempel" --write
+          kp mcp-check -C "$RUNNER_TEMP/exempel" --query påskdagen
+          kp review-web -C "$RUNNER_TEMP/exempel" --check
+      - name: Avinstallera (PowerShell)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./knowledge-kit/uninstall.ps1
+          if (Test-Path "$HOME/.claude/skills/create-knowledge-mcp") { throw "länken finns kvar" }
+          if (-not (Test-Path ./knowledge-kit/skills/create-knowledge-mcp/SKILL.md)) { throw "skillens filer togs bort" }

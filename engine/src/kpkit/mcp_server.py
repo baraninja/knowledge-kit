@@ -75,8 +75,12 @@ def create_server(export_path: Path):
             f"Skrivskyddad, källbelagd kunskap: {pkg['title']}. {pkg['purpose']} "
             "Börja med get_package_info för att se vad paketet täcker och vart frågor utanför täckningen ska hänvisas. "
             "search_facts hittar uppgifter, get_fact ger en uppgift med källhänvisningar och granskningshistorik, "
-            "get_source ger en källa och vilka uppgifter som bygger på den. Ange alltid uppgifts-ID och källa när du "
-            "återger en uppgift, och säg om den inte är granskad av människa. needs_recheck betyder att "
+            "get_source ger en källa och vilka uppgifter som bygger på den. Ange uppgifts-ID och källa för varje "
+            "påstående du hämtar ur paketet, och säg om uppgiften inte är granskad av människa. Återge villkor, "
+            "undantag och gränser som de står i uppgiften, utan att förenkla dem. Det som inte står i någon uppgift, "
+            "till exempel en egen slutsats, ska tydligt märkas som utanför paketet. basis synthesis betyder att "
+            "uppgiften sammanställer flera källhänvisningar, och observed_on att den beskriver läget en viss dag. "
+            "needs_recheck betyder att "
             "granskningsdatumet har passerat (kontrollera mot källan igen), aldrig att uppgiften har slutat gälla. "
             "needs_rereview betyder att uppgiften eller dess källstöd har ändrats sedan den mänskliga granskningen. "
             "En tom träfflista betyder bara att paketet saknar uppgiften, inte att den inte finns. Varje svar har "
@@ -86,8 +90,9 @@ def create_server(export_path: Path):
 
     @server.tool(title="Om paketet", annotations=read_only)
     def get_package_info() -> dict[str, Any]:
-        """The package: purpose, audience, the questions it answers, what is in and out of scope and where to
-        refer questions it cannot answer, topics, fact types, counts per verification status, and the release id."""
+        """The package: purpose, audience, the questions it answers (with the facts and open questions that answer
+        each one, and whether it is answered), what is in and out of scope and where to refer questions it cannot
+        answer, topics, fact types, counts per verification status, and the release id."""
         ex = store.get()
         today = _today(ex)
         facts = ex["facts"]
@@ -95,6 +100,7 @@ def create_server(export_path: Path):
                 "title": ex["package"]["title"], "purpose": ex["package"]["purpose"],
                 "audience": ex["package"]["audience"], "language": ex["package"]["language"],
                 "coverage": ex["package"]["coverage"], "topics": ex["package"].get("topics") or [],
+                "questions": ex.get("questions") or [],
                 "fact_types": {k: {"label": v["label"], "description": v.get("description")}
                                for k, v in ex["package"]["fact_types"].items()},
                 "summary": {**ex["summary"],

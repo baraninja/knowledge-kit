@@ -47,3 +47,4 @@ textarea { width: 100%; min-height: 4rem; font: inherit; padding: .4rem; border:
 .empty { color: var(--muted); }
 code { font-family: ui-monospace, monospace; font-size: .9em; }
 @media (max-width: 800px) { main { grid-template-columns: 1fr; } .list, .detail { max-height: none; } }
+.statement ul, .statement ol { margin: .5rem 0; padding-left: 1.4rem; }

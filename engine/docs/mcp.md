@@ -7,12 +7,28 @@ Servern är skrivskyddad och körs lokalt över stdio. Den läser bara paketets 
 kp mcp -C <paket>                  # startar servern (används av klienten, inte för hand)
 kp mcp-config -C <paket>           # torrkörning: visar posten för <paket>/.mcp.json
 kp mcp-config -C <paket> --write   # skriver posten, och rör inga andra servrar i filen
-kp mcp-check -C <paket> --query "…" --fact <id>   # startar servern och gör riktiga MCP-anrop
+kp mcp-check -C <paket> --query "…" --fact <id>   # startar servern från .mcp.json och gör riktiga MCP-anrop
+kp mcp-config -C <paket> --absolute --config <fil> # en post med absoluta sökvägar, för klienter utanför paketet
 ```
 
-Om servern körs igen med samma inställningar ändras ingenting. Finns det redan en post med samma namn
+**Posten i `.mcp.json`** är densamma på alla datorer:
+
+```json
+"kp-<paket-id>": { "type": "stdio", "command": "kp", "args": ["mcp", "-C", "${CLAUDE_PROJECT_DIR:-.}"] }
+```
+
+Claude Code startar servern i projektets mapp och sätter `CLAUDE_PROJECT_DIR` i serverns miljö, men inte i
+sin egen. Därför behövs standardvärdet `:-.` när variabeln används i projektets `.mcp.json`. Filen kan
+checkas in, och den som klonar paketet behöver bara ha `kp` i `PATH`. `kp mcp` expanderar själv
+variabeln om en klient skickar den vidare oexpanderad.
+
+Claude Desktop och användarens egen konfiguration startar inte servern i paketets mapp. För dem ger
+`--absolute` en post med Python-tolken som har `kp` installerat och paketets absoluta sökväg.
+
+Om kommandot körs igen med samma inställningar ändras ingenting. Finns det redan en post med samma namn
 som skiljer sig, till exempel en som har ändrats för hand, lämnas den orörd och kommandot avslutas med
-kod 3. Använd `--force` för att skriva över den.
+kod 3. Använd `--force` för att skriva över den. En post som `kp` 0.1.0–0.1.1 skrev, med en Python-sökväg
+och paketets sökväg från en viss dator, byts ut automatiskt.
 
 **Att ta en ny utgåva i bruk.** Kör `kp build`. Servern kontrollerar exportfilens ändringstid före varje
 anrop och läser in filen igen när den har ändrats. Du behöver alltså inte starta om servern. Exporten
@@ -41,15 +57,26 @@ Visar paketets syfte, målgrupp och språk, och dess täckning (`coverage`):
 - `in_scope` och `out_of_scope`: vad som ingår och inte ingår, med vart man hänvisas
 - `refer_to`: vart andra frågor kan hänvisas
 
+`questions` (utanför `coverage`) har varje fråga med de uppgifter och öppna frågor som besvarar den, och
+ett läge: `answered`, `partly`, `unanswered` eller `not_linked` när frågan är vanlig text utan koppling.
+
 Svaret innehåller också `topics`, `fact_types` och en sammanfattning (`summary`). Sammanfattningen har
 antal per status, `needs_rereview` och `needs_recheck_today`. Dessutom finns öppna frågor
 (`open_questions`), källkonflikter (`conflicts`), mallversion och motorversion.
 
 ### `search_facts(query="", topic?, type?, status?, needs_review?, limit=10)`
 
-Sökningen letar i ID, titel, text, ämnen, typ och strukturerat värde. Stora och små bokstäver spelar
-ingen roll. Ett eller två sökord räcker med en träff. Vid längre frågor måste minst hälften av orden
-matcha. Träffar i titeln rankas högre.
+Sökningen letar i ID, titel, text, ämnen, typ, strukturerat värde och uppgiftens `aliases`. Stora och små
+bokstäver spelar ingen roll. Ett eller två sökord räcker med en träff. Vid längre frågor måste minst
+hälften av orden matcha. Ett ord matchar:
+
+- helt eller som en del av ett ord
+- efter att en vanlig svensk ändelse har tagits bort (helgdagarna – helgdag)
+- genom en grupp i manifestets `search_aliases`
+- med halv vikt, när ordet och ett ord i uppgiften har samma efterled och var sin förled
+  (lönekostnader – personalkostnader)
+
+Träffar i titeln rankas högre.
 
 Svaret innehåller `query`, `filters`, `total` och `results[]`. Varje träff har:
 
@@ -96,6 +123,8 @@ Svaret innehåller:
 | `needs_recheck` | Granskningsdatumet har passerat: kontrollera uppgiften mot källan igen. Det betyder inte att uppgiften har slutat gälla. |
 | `review_by` | Uppgiftens eget granskningsdatum, annars det tidigaste bland dess källor |
 | `validity` | `valid`, `not_yet_valid`, `expired` eller `unbounded`, räknat mot dagens datum |
+| `basis`, `basis_label` | `direct`, eller `synthesis` när uppgiften sammanställer flera källhänvisningar. `basis_label` finns bara för `synthesis`. |
+| `observed_on` | Finns när uppgiften beskriver läget en viss dag |
 | `source_check` | Bara i `get_fact`: `check` ur uppgiften, alltså status, datum, vem som kontrollerade och anteckning |
 | `human_review` | Bara i `get_fact`: `state`, `label`, `latest` och hela historiken (`history`). Varje post har `concerns_current_version`. |
 | `fingerprint` | Bara i `get_fact`: uppgiftens aktuella fingeravtryck |

@@ -19,8 +19,13 @@ from typing import Any
 from .loader import MANIFEST
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "knowledge-kit" / "config.json"
-# LICENSE is the template's own licence (CC0); a new package chooses its own licence.
-EXCLUDE = {".git", "examples", "dist", "TEMPLATE_VERSION", "LICENSE", ".DS_Store"}
+# Never copied, wherever they are.
+EXCLUDE_ANYWHERE = {".git", "dist", ".DS_Store"}
+# Files in the template's root that describe the template itself, not a package. LICENSE is the template's
+# own licence (CC0): a new package chooses its own. README.md is the template's README: a package gets its
+# own README.md from PACKAGE_README.md instead.
+EXCLUDE_TOP = {"examples", "TEMPLATE_VERSION", "LICENSE", "README.md", "PACKAGE_README.md"}
+PACKAGE_README = "PACKAGE_README.md"
 
 
 # --- config -------------------------------------------------------------------------------------
@@ -56,13 +61,16 @@ def template_dir(explicit: str | None) -> Path:
 # --- new ----------------------------------------------------------------------------------------
 
 def _git(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout.strip()
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, encoding="utf-8", check=True).stdout.strip()
 
 
 def _is_git(repo: Path) -> bool:
+    """True when `repo` is the root of a git work tree. git prints C:/Users/... on Windows where Path gives
+    C:\\Users\\..., so the two paths are compared as files, not as text."""
     try:
-        return _git(repo, "rev-parse", "--show-toplevel") == str(repo)
-    except (subprocess.CalledProcessError, FileNotFoundError):
+        top = Path(_git(repo, "rev-parse", "--show-toplevel"))
+        return top.resolve() == repo.resolve() or top.samefile(repo)
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError):
         return False
 
 
@@ -86,7 +94,7 @@ def _snapshot(template: Path, ref: str | None, into: Path) -> dict[str, Any]:
         return {"path": str(template), "ref": ref, "commit": commit}
     if ref:
         raise ValueError(f"{template} är inget git-repo, så mallversionen {ref!r} kan inte väljas")
-    shutil.copytree(template, into, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*EXCLUDE))
+    shutil.copytree(template, into, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*EXCLUDE_ANYWHERE))
     return {"path": str(template), "ref": None, "commit": None}
 
 
@@ -96,10 +104,17 @@ def _set_line(text: str, key: str, value: str) -> str:
     return pat.sub(line, text, count=1) if pat.search(text) else text.rstrip("\n") + "\n" + line + "\n"
 
 
+def _render_readme(text: str, fields: dict[str, str]) -> str:
+    for key, value in fields.items():
+        text = text.replace("{{" + key + "}}", value)
+    return text
+
+
 def new_package(target: Path, template: Path, ref: str | None = None, fields: dict[str, str] | None = None) -> dict[str, Any]:
     target = target.resolve()
     if (target / MANIFEST).exists():
         return {"state": "exists", "target": str(target)}
+    fields = {k: v for k, v in (fields or {}).items() if v}
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp)
         source = _snapshot(template, ref, src)
@@ -107,20 +122,33 @@ def new_package(target: Path, template: Path, ref: str | None = None, fields: di
         copied, kept = [], []
         for path in sorted(src.rglob("*")):
             rel = path.relative_to(src)
-            if rel.parts[0] in EXCLUDE or path.name in EXCLUDE or path.is_dir():
+            if path.is_dir() or rel.parts[0] in EXCLUDE_TOP or set(rel.parts) & EXCLUDE_ANYWHERE:
                 continue
             dst = target / rel
             if dst.exists():
-                kept.append(str(rel))  # never overwrite what is already there
+                kept.append(rel.as_posix())  # never overwrite what is already there
                 continue
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, dst)
-            copied.append(str(rel))
+            copied.append(rel.as_posix())
+        # The package's README comes from PACKAGE_README.md. A README.md that is still the template's own,
+        # unchanged (a repo made with "Use this template"), is replaced; any other README.md is kept.
+        if (src / PACKAGE_README).exists():
+            readme = target / "README.md"
+            template_readme = (src / "README.md").read_bytes() if (src / "README.md").exists() else None
+            if not readme.exists() or readme.read_bytes() == template_readme:
+                manifest_text = (src / MANIFEST).read_text(encoding="utf-8")
+                id_match = re.search(r"^id:\s*(\S+)", manifest_text, re.M)
+                values = {"id": fields.get("id") or (id_match.group(1) if id_match else target.name),
+                          "title": fields.get("title") or target.name}
+                readme.write_text(_render_readme((src / PACKAGE_README).read_text(encoding="utf-8"), values), encoding="utf-8")
+                copied.append("README.md")
+            else:
+                kept.append("README.md")
     manifest = target / MANIFEST
     text = manifest.read_text(encoding="utf-8")
-    for key, value in (fields or {}).items():
-        if value:
-            text = _set_line(text, key, value)
+    for key, value in fields.items():
+        text = _set_line(text, key, value)
     if version:
         text = _set_line(text, "template_version", version)
     if "template_source:" not in text:
@@ -159,8 +187,10 @@ def ensure_gitignore(root: Path, line: str) -> str:
 MCP_SECTION = """## MCP-server
 
 Paketet har en skrivskyddad MCP-server som läser `dist/knowledge-export.json`. Klientkonfigurationen
-ligger i `.mcp.json` (servern `{name}`). Starta Claude Code i den här mappen och godkänn servern, eller
-se `/mcp`. När du har ändrat något kör du `kp build`. Servern läser då den nya exporten vid nästa anrop.
+ligger i `.mcp.json` (servern `{name}`). Den innehåller inga sökvägar från en viss dator och kan checkas
+in. Den som klonar paketet behöver `kp` från [knowledge-kit](https://github.com/baraninja/knowledge-kit).
+Starta Claude Code i den här mappen och godkänn servern, eller se `/mcp`. När du har ändrat något kör du
+`kp build`. Servern läser då den nya exporten vid nästa anrop.
 
 ```sh
 kp mcp-check --query "…"      # provkör servern med riktiga MCP-anrop

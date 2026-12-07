@@ -6,13 +6,19 @@ audience:
 language: sv
 timezone: Europe/Stockholm
 schema_version: "1.0"
-template_version: "0.1.0"
-engine: ">=0.1,<0.2"
+template_version: "0.2.0"
+engine: ">=0.1.2,<0.2"
 coverage:
   questions:
-    - Vilka dagar är allmänna helgdagar i Sverige?
-    - Hur bestäms datumet för påskdagen och de rörliga helgdagarna?
-    - När infaller midsommardagen och alla helgons dag?
+    - id: vilka
+      text: Vilka dagar är allmänna helgdagar i Sverige?
+      answered_by: [helgdagar-vilka, helgdagar-aftnar]
+    - id: rorliga
+      text: Hur bestäms datumet för påskdagen och de rörliga helgdagarna?
+      answered_by: [datum-paskdagen, datum-kristi-himmelsfard]
+    - id: fasta
+      text: När infaller midsommardagen och alla helgons dag?
+      answered_by: [datum-midsommardagen, datum-alla-helgons-dag]
   in_scope:
     - Allmänna helgdagar enligt lagen (1989:253) om allmänna helgdagar.
   out_of_scope:
@@ -31,6 +37,8 @@ topics:
     label: Vilka dagar som är helgdagar
   - id: datum
     label: Hur datumen bestäms
+search_aliases:
+  - [fridag, helgdag, röd dag]
 fact_types:
   rule:
     label: Regel

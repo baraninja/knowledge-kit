@@ -2,7 +2,13 @@
 # Install knowledge-kit locally: the `kp` engine (with the MCP server), where the template is, and the
 # three Claude Code skills as symlinks in ~/.claude/skills. Safe to run again. Publishes nothing.
 #   ./install.sh [mallens-sökväg]      (standard: ../knowledge-package-template)
+# On Windows, use install.ps1 in PowerShell instead: Git Bash cannot make the skill links.
 set -euo pipefail
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    echo "På Windows: kör install.ps1 i PowerShell (pwsh -File install.ps1). Git Bash kan inte länka skillsen." >&2
+    exit 1 ;;
+esac
 KIT="$(cd "$(dirname "$0")" && pwd)"
 TEMPLATE="$(cd "${1:-$KIT/../knowledge-package-template}" && pwd)"
 SKILLS_DIR="${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}"

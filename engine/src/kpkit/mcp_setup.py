@@ -5,19 +5,66 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
+import shutil
 import sys
 from pathlib import Path
 from typing import Any
 
 from .export import DEFAULT_OUT
 
+# Claude Code sets CLAUDE_PROJECT_DIR in a stdio server's environment, not in its own, so an entry in a
+# project's .mcp.json needs the default: ${CLAUDE_PROJECT_DIR:-.} (the server also starts in the project root).
+PROJECT_DIR = "${CLAUDE_PROJECT_DIR:-.}"
 
-def server_entry(package_root: Path, export: Path | None = None) -> dict[str, Any]:
-    """How a client starts the server: this Python (which has kpkit and mcp installed) with the package path."""
-    args = ["-m", "kpkit", "mcp", "-C", str(package_root)]
-    if export is not None and export.resolve() != (package_root / DEFAULT_OUT).resolve():
-        args += ["--export", str(export.resolve())]
-    return {"type": "stdio", "command": sys.executable, "args": args}
+
+def server_entry(package_root: Path, export: Path | None = None, absolute: bool = False) -> dict[str, Any]:
+    """How a client starts the server.
+
+    Portable (default), for the package's own .mcp.json: `kp mcp -C ${CLAUDE_PROJECT_DIR:-.}`. It holds no
+    path from this computer, so the file can be checked in and works for anyone who has `kp` installed.
+
+    absolute=True, for a client outside the package (Claude Desktop, a user-wide config): this Python, which
+    has kpkit and mcp installed, with the package's absolute path.
+    """
+    custom = export is not None and export.resolve() != (package_root / DEFAULT_OUT).resolve()
+    if absolute:
+        args = ["-m", "kpkit", "mcp", "-C", str(package_root.resolve())]
+        if custom:
+            args += ["--export", str(export.resolve())]
+        return {"type": "stdio", "command": sys.executable, "args": args}
+    args = ["mcp", "-C", PROJECT_DIR]
+    if custom:
+        try:
+            rel = export.resolve().relative_to(package_root.resolve()).as_posix()
+            args += ["--export", f"{PROJECT_DIR}/{rel}"]
+        except ValueError:
+            args += ["--export", str(export.resolve())]
+    return {"type": "stdio", "command": "kp", "args": args}
+
+
+def _generated_by_older_kp(entry: Any) -> bool:
+    """An entry that kp 0.1.0–0.1.1 wrote: a Python path with `-m kpkit mcp` and a path from that computer."""
+    return isinstance(entry, dict) and list(entry.get("args") or [])[:3] == ["-m", "kpkit", "mcp"] and set(entry) <= {"type", "command", "args"}
+
+
+_VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
+
+
+def expand(value: str, env: dict[str, str]) -> str:
+    """${VAR} and ${VAR:-default}, as Claude Code expands them in .mcp.json."""
+    return _VAR.sub(lambda m: env.get(m.group(1)) or (m.group(2) if m.group(2) is not None else ""), value)
+
+
+def resolve_entry(entry: dict[str, Any], package_root: Path) -> tuple[str, list[str], dict[str, str], str]:
+    """Command, args, environment and working directory, as Claude Code would start the entry for this package."""
+    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(package_root.resolve()), **(entry.get("env") or {})}
+    command = expand(entry["command"], env)
+    found = shutil.which(command) if not Path(command).is_absolute() else command
+    if not found:
+        raise FileNotFoundError(f"{command!r} finns inte i PATH. Installera knowledge-kit (install.sh eller install.ps1) "
+                                "eller lägg uv-verktygens mapp i PATH (`uv tool update-shell`).")
+    return found, [expand(a, env) for a in entry.get("args") or []], env, str(package_root.resolve())
 
 
 def merge_config(config_path: Path, name: str, entry: dict[str, Any], write: bool, force: bool = False) -> dict[str, Any]:
@@ -26,7 +73,7 @@ def merge_config(config_path: Path, name: str, entry: dict[str, Any], write: boo
     unchanged   the same entry is already there
     added       the entry was missing
     differs     an entry with this name exists but differs (perhaps edited by hand); left as it is unless force
-    updated     it differed and force was given
+    updated     it differed and force was given, or it was an entry an older kp wrote (machine-specific paths)
     """
     data: dict[str, Any] = {}
     if config_path.exists():
@@ -37,7 +84,7 @@ def merge_config(config_path: Path, name: str, entry: dict[str, Any], write: boo
         state = "unchanged"
     elif current is None:
         state = "added"
-    elif force:
+    elif force or _generated_by_older_kp(current):
         state = "updated"
     else:
         state = "differs"
@@ -48,11 +95,12 @@ def merge_config(config_path: Path, name: str, entry: dict[str, Any], write: boo
     return {"state": state, "path": str(config_path), "name": name, "entry": entry, "current": current, "written": write and state in ("added", "updated")}
 
 
-async def _check(entry: dict[str, Any], fact_id: str | None, query: str) -> dict[str, Any]:
+async def _check(entry: dict[str, Any], package_root: Path, fact_id: str | None, query: str) -> dict[str, Any]:
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
-    params = StdioServerParameters(command=entry["command"], args=entry["args"], env={**os.environ})
+    command, args, env, cwd = resolve_entry(entry, package_root)
+    params = StdioServerParameters(command=command, args=args, env=env, cwd=cwd)
     out: dict[str, Any] = {}
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
@@ -80,5 +128,5 @@ async def _check(entry: dict[str, Any], fact_id: str | None, query: str) -> dict
     return out
 
 
-def check(entry: dict[str, Any], fact_id: str | None = None, query: str = "") -> dict[str, Any]:
-    return asyncio.run(_check(entry, fact_id, query))
+def check(entry: dict[str, Any], package_root: Path, fact_id: str | None = None, query: str = "") -> dict[str, Any]:
+    return asyncio.run(_check(entry, package_root, fact_id, query))

@@ -12,7 +12,7 @@ from . import __version__
 from .export import DEFAULT_OUT, ValidationFailed, build_export, write_export
 from .loader import PackageNotFound, find_package_root, load_package
 from .reviews import import_reviews, render_import
-from .rules import fingerprint, labels, needs_recheck, review_by_effective, review_state, status, today_in, validity
+from .rules import fingerprint, labels, needs_recheck, questions, review_by_effective, review_state, status, today_in, validity
 from .validate import validate_package
 
 
@@ -85,10 +85,26 @@ def cmd_status(args) -> int:
     m = pkg.manifest
     print(f"{m['title']} ({pkg.id}), mallversion {m['template_version']}, dag {today}")
     print(f"Syfte: {m['purpose']}")
-    print("\nFrågor paketet ska kunna besvara:")
-    for q in m["coverage"]["questions"]:
-        print(f"  - {q}")
     rows = list(_fact_rows(pkg, today))
+    st = {fid: status(fact.data["check"]["status"], rs["state"]) for fid, fact, _fp, rs, _rb, _rc in rows}
+    oq_status = {q["id"]: q["status"] for q in pkg.open_questions}
+    print("\nFrågor paketet ska kunna besvara:")
+    qs = questions(m)
+    for q in qs:
+        if not q["linked"]:
+            print(f"  - {q['text']}")
+            continue
+        open_now = [o for o in q["open"] if oq_status.get(o) == "open"]
+        state = ("besvarad" if q["answered_by"] and not open_now else "delvis besvarad" if q["answered_by"] or q["open"]
+                 else "inte besvarad")
+        print(f"  - [{q['id']}] {q['text']} – {state}")
+        for fid in q["answered_by"]:
+            print(f"      uppgift {fid}: {lab['status'].get(st.get(fid, ''), 'okänd uppgift')}")
+        for o in q["open"]:
+            print(f"      öppen fråga {o} ({oq_status.get(o, 'okänd')})")
+    if qs and not any(q["linked"] for q in qs):
+        print("  (Frågorna är inte kopplade till uppgifter. Skriv dem som {id, text, answered_by, open} i manifestet\n"
+              "   för att se vilka som är besvarade.)")
     by: dict[str, list[str]] = {}
     for fid, fact, _fp, rs, _rb, _rc in rows:
         by.setdefault(status(fact.data["check"]["status"], rs["state"]), []).append(fid)
@@ -134,6 +150,12 @@ def cmd_show(args) -> int:
     print(f"Status: {lab['status'][status(d['check']['status'], rs['state'])]}")
     print(f"Källkontroll: {d['check']['status']} av {d['check']['checked_by']} {d['check']['checked_on']}"
           + (f" – {d['check']['note']}" if d['check'].get('note') else ""))
+    if d["check"].get("basis") == "synthesis":
+        print(f"Grund: {lab['basis']['synthesis']}")
+    if d.get("observed_on"):
+        print(f"{lab['observed_on']} {d['observed_on']}")
+    if d.get("aliases"):
+        print(f"Andra ord för samma sak: {', '.join(d['aliases'])}")
     print(f"Mänsklig granskning: {lab['review'][rs['state']]}")
     for r in rs["history"]:
         cur = "aktuell version" if r["fingerprint"] == fp else "tidigare version"
@@ -160,12 +182,26 @@ def cmd_review_import(args) -> int:
 
 
 def _export_path(args, root: Path) -> Path:
-    return Path(args.export).resolve() if getattr(args, "export", None) else root / DEFAULT_OUT
+    export = getattr(args, "export", None)
+    if not export:
+        return root / DEFAULT_OUT
+    if "${" in export:
+        import os
+
+        from .mcp_setup import expand
+        export = expand(export, {**os.environ, "CLAUDE_PROJECT_DIR": os.environ.get("CLAUDE_PROJECT_DIR") or str(root)})
+    return Path(export).resolve()
 
 
 def cmd_mcp(args) -> int:
+    import os
+
     from .mcp_server import ExportError, run
-    root = find_package_root(Path(args.package) if args.package else None)
+    from .mcp_setup import expand
+    package = args.package
+    if package and "${" in package:  # a client that did not expand ${CLAUDE_PROJECT_DIR:-.} itself
+        package = expand(package, dict(os.environ))
+    root = find_package_root(Path(package) if package else None)
     try:
         run(_export_path(args, root))
     except ExportError as exc:
@@ -177,7 +213,7 @@ def cmd_mcp(args) -> int:
 def cmd_mcp_config(args) -> int:
     from .mcp_setup import merge_config, server_entry
     pkg = load_package(find_package_root(Path(args.package) if args.package else None))
-    entry = server_entry(pkg.root, Path(args.export) if args.export else None)
+    entry = server_entry(pkg.root, Path(args.export) if args.export else None, absolute=args.absolute)
     target = Path(args.config).resolve() if args.config else pkg.root / ".mcp.json"
     res = merge_config(target, args.name or f"kp-{pkg.id}", entry, write=args.write, force=args.force)
     if args.json:
@@ -185,7 +221,7 @@ def cmd_mcp_config(args) -> int:
         return 0 if res["state"] != "differs" else 3
     msg = {"unchanged": "finns redan med samma inställningar – ingen ändring",
            "added": "läggs till" if not args.write else "har lagts till",
-           "updated": "skrivs över (--force)" if not args.write else "har skrivits över (--force)",
+           "updated": "skrivs över" if not args.write else "har skrivits över",
            "differs": "finns redan men skiljer sig (kanske ändrad för hand) – lämnas orörd; använd --force för att skriva över"}
     print(f"MCP-servern {res['name']!r} i {res['path']}: {msg[res['state']]}")
     print(json.dumps({res["name"]: entry}, ensure_ascii=False, indent=2))
@@ -198,7 +234,12 @@ def cmd_mcp_check(args) -> int:
     from .mcp_setup import check, server_entry
     root = find_package_root(Path(args.package) if args.package else None)
     try:
-        res = check(server_entry(root, Path(args.export) if args.export else None), args.fact, args.query)
+        cfg = root / ".mcp.json"
+        name = args.name or f"kp-{load_package(root).id}"
+        configured = (json.loads(cfg.read_text(encoding="utf-8")).get("mcpServers") or {}).get(name) if cfg.exists() else None
+        entry = configured or server_entry(root, Path(args.export) if args.export else None)
+        res = check(entry, root, args.fact, args.query)
+        res["entry"] = {"from": f".mcp.json ({name})" if configured else "kp mcp-config (inte skriven)", **entry}
     except Exception as exc:  # noqa: BLE001 – show whatever stopped the server or the call
         print(f"FEL: MCP-anropet misslyckades: {exc!r}", file=sys.stderr)
         return 1
@@ -261,6 +302,31 @@ def cmd_search(args) -> int:
         for o in res["out_of_scope"]:
             print(f"  Utanför täckningen: {o['topic']}" + (f" → {o['refer_to']['name']}" if o.get("refer_to") else ""))
     return 0
+
+
+def cmd_verify_quotes(args) -> int:
+    from .quotes import render, verify_quotes
+    pkg, _today_ = _load(args)
+    if args.source and args.source not in pkg.source_index():
+        print(f"Okänt käll-ID: {args.source}", file=sys.stderr)
+        return 2
+    try:
+        rep = verify_quotes(pkg, args.source)
+    except ValueError as exc:
+        print(f"FEL: {exc}", file=sys.stderr)
+        return 1
+    n = rep["counts"]
+    failed = n.get("not_found", 0) + n.get("found_ignoring_case", 0) + len(rep["changed_sources"])
+    missing = n.get("no_snapshot", 0)
+    rep["ok"] = failed == 0 and (missing == 0 or args.allow_missing)
+    if args.json:
+        print(json.dumps(rep, ensure_ascii=False, indent=1))
+    else:
+        print(render(rep), end="")
+        if missing and not args.allow_missing:
+            print("Källor utan textkopia räknas som fel. Lägg kopian i snapshots/<käll-id>.txt eller kör med --allow-missing.")
+        print("Alla citat som kunde kontrolleras finns i källan." if rep["ok"] else "Kontrollen av citaten gick inte igenom.")
+    return 0 if rep["ok"] else 1
 
 
 def cmd_new(args) -> int:
@@ -343,11 +409,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--name", help="Serverns namn i konfigurationen (standard: kp-<paket-id>)")
     s.add_argument("--write", action="store_true", help="Skriv filen")
     s.add_argument("--force", action="store_true", help="Skriv över en befintlig post med samma namn som skiljer sig")
+    s.add_argument("--absolute", action="store_true",
+                   help="Absoluta sökvägar från den här datorn, för klienter utanför paketet (Claude Desktop, användarens konfiguration)")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_mcp_config)
     s = sub.add_parser("mcp-check", parents=[mcp_common], help="Starta servern och gör riktiga MCP-anrop mot den")
     s.add_argument("--fact", help="Uppgifts-ID att hämta (standard: första träffen)")
     s.add_argument("--query", default="", help="Sökfråga att prova")
+    s.add_argument("--name", help="Serverns namn i .mcp.json (standard: kp-<paket-id>)")
     s.set_defaults(func=cmd_mcp_check)
     s = sub.add_parser("review-web", parents=[mcp_common], help="Starta granskningswebben lokalt för paketet")
     s.add_argument("--port", type=int, default=8765)
@@ -364,6 +433,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--limit", type=int, default=10)
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_search)
+
+    s = sub.add_parser("verify-quotes", parents=[common],
+                       help="Kontrollera att citaten finns i lokala textkopior av källorna (snapshots/<käll-id>.txt)")
+    s.add_argument("--source", help="Bara denna källa")
+    s.add_argument("--allow-missing", action="store_true", help="Källor utan textkopia räknas inte som fel")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_verify_quotes)
 
     s = sub.add_parser("new", help="Skapa ett paket från mallen (rör inget som redan finns)")
     s.add_argument("target")
@@ -387,7 +463,16 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _utf8_output() -> None:
+    """Swedish text must come out right in a Windows console, in Git Bash and when another program reads the
+    output. Python already writes Unicode to a real console; pipes and files otherwise get the ANSI code page."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure") and (stream.encoding or "").lower().replace("-", "") != "utf8":
+            stream.reconfigure(encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _utf8_output()
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)

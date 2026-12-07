@@ -15,20 +15,19 @@ kp --help
 | `rules.py` | Fingeravtryck, `review_state`, `status`, `needs_recheck`, `validity`, `release_id` och etiketter |
 | `validate.py` | Schema, unika ID:n, hänvisningar, datum, uppgiftstyper (`value_schema`) och motorversion |
 | `reviews.py` | Granskningsposter som bara läggs till, och import från granskningswebben |
-| `export.py` | Den versionsmärkta exporten (`knowledge-package-export` 1.0) |
+| `export.py` | Den versionsmärkta exporten (`knowledge-package-export` 1.0), med frågorna kopplade till svaren |
+| `query.py` | Sökningen och verifieringsvyn, gemensam för MCP-servern och `kp search` |
+| `quotes.py` | `kp verify-quotes`: citaten mot textkopior av källorna, och hashen av texten |
+| `mcp_setup.py` | Posten i `.mcp.json` och provkörningen med riktiga MCP-anrop |
 | `schemas/` | JSON-scheman för schemaversion 1.0 |
 
 `tests/vectors/recheck.json` innehåller testfall för datumreglerna. Testerna i både Python och
 granskningswebben kör dem, så att båda räknar likadant.
 
-```sh
-uv run pytest
-```
-
 MCP-servern beskrivs i `docs/mcp.md` och granskningswebben i `docs/review-web.md`.
 
 ```sh
-uv run pytest                          # motor, MCP (riktiga stdio-anrop)
-uv run --group browser pytest          # även granskningswebben i Chromium (Playwright)
+uv run --extra mcp pytest                          # motor och MCP (riktiga stdio-anrop)
+uv run --extra mcp --group browser pytest          # även granskningswebben i Chromium (Playwright)
 node --test "tests/js/*.test.mjs"                   # webbappens datumregler mot samma testfall
 ```

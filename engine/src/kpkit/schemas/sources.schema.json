@@ -6,18 +6,73 @@
   "items": {
     "type": "object",
     "additionalProperties": false,
-    "required": ["id", "publisher", "title", "url", "kind", "accessed_on"],
+    "required": [
+      "id",
+      "publisher",
+      "title",
+      "url",
+      "kind",
+      "accessed_on"
+    ],
     "properties": {
-      "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "Stable source id. Keep it when the page moves; change url instead."},
-      "publisher": {"type": "string", "minLength": 1},
-      "title": {"type": "string", "minLength": 1},
-      "url": {"type": "string", "format": "uri"},
-      "kind": {"enum": ["web_page", "legislation", "statistics", "dataset", "api", "document", "other"]},
-      "edition": {"type": "string", "description": "Version, year, SFS amendment or similar that identifies what was read."},
-      "accessed_on": {"$ref": "#/$defs/date"},
-      "review_by": {"$ref": "#/$defs/date"},
-      "notes": {"type": "string", "description": "Working note for maintainers."}
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*$",
+        "description": "Stable source id. Keep it when the page moves; change url instead."
+      },
+      "publisher": {
+        "type": "string",
+        "minLength": 1
+      },
+      "title": {
+        "type": "string",
+        "minLength": 1
+      },
+      "url": {
+        "type": "string",
+        "format": "uri"
+      },
+      "kind": {
+        "enum": [
+          "web_page",
+          "legislation",
+          "statistics",
+          "dataset",
+          "api",
+          "document",
+          "other"
+        ]
+      },
+      "edition": {
+        "type": "string",
+        "description": "Version, year, SFS amendment or similar that identifies what was read."
+      },
+      "accessed_on": {
+        "$ref": "#/$defs/date"
+      },
+      "review_by": {
+        "$ref": "#/$defs/date"
+      },
+      "notes": {
+        "type": "string",
+        "description": "Working note for maintainers."
+      },
+      "snapshot": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Path, relative to the package root, of a plain-text copy of what was read (default: snapshots/<id>.txt). Used by kp verify-quotes."
+      },
+      "content_hash": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "description": "Hash of the normalised snapshot text when the source was read. kp verify-quotes reports when the snapshot no longer matches."
+      }
     }
   },
-  "$defs": {"date": {"type": "string", "format": "date"}}
+  "$defs": {
+    "date": {
+      "type": "string",
+      "format": "date"
+    }
+  }
 }

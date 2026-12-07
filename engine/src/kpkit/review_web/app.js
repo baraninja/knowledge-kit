@@ -28,7 +28,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 
-const LOCATOR = { section: "avsnitt", provision: "lagrum", table: "tabell", api_field: "API-fält", page: "sida",
+const LOCATOR = { section: "avsnitt", provision: "bestämmelse", table: "tabell", api_field: "API-fält", page: "sida",
   paragraph: "stycke", figure: "figur", other: "plats" };
 const CHECK = { supported: "stöds av källan", partially_supported: "delvis stöd i källan", unsupported: "saknar stöd i källan",
   conflict: "källorna säger olika", not_checked: "inte kontrollerad" };
@@ -54,6 +54,8 @@ function chips(f) {
   if (recheck(f)) out.push(h("span", { class: "chip warn" }, "Granskningsdatum passerat"));
   const v = validity(f.valid_from, f.valid_to, today);
   if (v === "expired" || v === "not_yet_valid") out.push(h("span", { class: "chip warn" }, L.validity[v]));
+  if (f.check.basis === "synthesis") out.push(h("span", { class: "chip" }, basisLabel("synthesis")));
+  if (f.observed_on) out.push(h("span", { class: "chip" }, `${D.labels.observed_on || "Beskriver läget den"} ${f.observed_on}`));
   if (f.conflicts.length) out.push(h("span", { class: "chip bad" }, "Källkonflikt"));
   if (f.open_questions.length) out.push(h("span", { class: "chip" }, "Öppen fråga"));
   const m = validMark(f);
@@ -90,9 +92,42 @@ function renderList() {
   $("progress").textContent = `${n} av ${D.facts.length} markerade`;
 }
 
-/** Markdown paragraphs as plain text: blank lines separate paragraphs, single line breaks are spaces. */
-function paragraphs(text) {
-  return text.split(/\n\s*\n/).map((p) => h("p", {}, p.replace(/\s*\n\s*/g, " ").trim()));
+const basisLabel = (b) => (D.labels.basis || {})[b] || (b === "synthesis" ? "Sammanställd ur flera källhänvisningar" : "Står i källan");
+
+/** Inline Markdown: **fet**, *kursiv* or _kursiv_ and `kod`. Everything else stays text. */
+function inline(text) {
+  const out = [];
+  const re = /(\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\s][^*]*?)\*|_([^_\s][^_]*?)_|`([^`]+)`)/g;
+  let last = 0, m;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    if (m[2] || m[3]) out.push(h("strong", {}, m[2] || m[3]));
+    else if (m[4] || m[5]) out.push(h("em", {}, m[4] || m[5]));
+    else out.push(h("code", {}, m[6]));
+    last = re.lastIndex;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+const BULLET = /^\s*[-*+]\s+/, NUMBER = /^\s*\d+[.)]\s+/;
+
+/** A limited, safe Markdown: paragraphs, bulleted and numbered lists, and the inline forms above. Built with
+ *  h(), never innerHTML, so the strict Content-Security-Policy stays and no text can become markup. */
+function markdown(text) {
+  return text.split(/\n\s*\n/).map((block) => {
+    const lines = block.split("\n").filter((l) => l.trim());
+    const kind = lines.length && lines.every((l, i) => BULLET.test(l) || (i > 0 && /^\s+\S/.test(l))) ? "ul"
+      : lines.length && NUMBER.test(lines[0]) && lines.every((l) => NUMBER.test(l) || /^\s+\S/.test(l)) ? "ol" : null;
+    if (!kind) return h("p", {}, inline(lines.map((l) => l.trim()).join(" ")));
+    const items = [];
+    for (const l of lines) {
+      const marker = kind === "ul" ? BULLET : NUMBER;
+      if (marker.test(l)) items.push(l.replace(marker, ""));
+      else items[items.length - 1] += " " + l.trim();  // continuation line
+    }
+    return h(kind, {}, items.map((it) => h("li", {}, inline(it))));
+  });
 }
 
 function row(label, ...value) { return h("tr", {}, h("th", {}, label), h("td", {}, ...value)); }
@@ -134,7 +169,7 @@ function renderDetail(id) {
     h("h2", {}, f.title),
     chips(f),
     ...notices,
-    h("div", { class: "statement" }, paragraphs(f.statement)),
+    h("div", { class: "statement" }, markdown(f.statement)),
     f.value != null ? [h("h3", {}, "Strukturerat värde"), valueTable(f.value)] : null,
 
     h("h3", {}, "Källor"),
@@ -151,7 +186,9 @@ function renderDetail(id) {
     h("table", {},
       row("Status", L.status[f.status]),
       row("Källkontroll", `${CHECK[f.check.status]} – ${BY[f.check.checked_by]} ${f.check.checked_on}` + (f.check.method ? ` (${f.check.method})` : "")),
+      row("Grund", basisLabel(f.check.basis || "direct")),
       f.check.note ? row("Anteckning", f.check.note) : null,
+      f.observed_on ? row(D.labels.observed_on || "Beskriver läget den", f.observed_on) : null,
       row("Mänsklig granskning", L.review[f.review.state]),
       row("Granskas igen senast", f.review_by_effective || "ej angivet"),
       row("Giltighet", L.validity[v] + (f.valid_from || f.valid_to ? ` (${f.valid_from || "…"}–${f.valid_to || "…"})` : "")),

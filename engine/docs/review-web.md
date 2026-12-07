@@ -17,7 +17,9 @@ kp review-web -C <paket> --site <mapp>      # statisk kopia (app + export.json) 
   granskning. Filtret *Behöver granskas igen* visar uppgifter som har ändrats sedan granskningen eller vars
   granskningsdatum har passerat. Det går också att filtrera på egna markeringar.
 - **Se allt om en uppgift.** Det gäller texten, det strukturerade värdet och källorna med utgivare, länk,
-  exakt plats, utgåva och citat. Granskaren ser också källkontrollen och verifieringshistoriken, där det
+  exakt plats, utgåva och citat. Texten visas med enkel Markdown: stycken, punktlistor, numrerade listor,
+  fet och kursiv stil. Det syns också om uppgiften sammanställer flera källhänvisningar och om den
+  beskriver läget en viss dag. Granskaren ser också källkontrollen och verifieringshistoriken, där det
   framgår om varje post gäller den aktuella versionen eller en tidigare. Dessutom visas giltighet,
   fingeravtryck, öppna frågor och källkonflikter. En direktlänk har formen `#uppgift/<id>`.
 - **Markera uppgifter.** Varje uppgift kan markeras **Stämmer**, **Fel** eller **Oklart**, med en
@@ -42,4 +44,6 @@ kp build                                             # nästa utgåva; ladda om 
 ## Säkerhet
 
 Servern lyssnar bara på 127.0.0.1. Allt innehåll från exporten sätts in som text och aldrig som HTML.
+Markdown-tolken bygger listor och betoningar som element i koden, så text i en uppgift kan aldrig bli
+markup.
 Sidan skickas med en strikt Content-Security-Policy. Publik vägledning och chatt ingår inte.

@@ -1,0 +1,135 @@
+"""Check that every quote in the facts is found in a local text copy of its source (`kp verify-quotes`).
+
+A source's copy is the plain-text file named by `snapshot` in sources.yaml, or snapshots/<id>.txt. Text from a
+PDF or a web page differs from the quote in small ways, so both are normalised before they are compared:
+Unicode forms and ligatures, soft hyphens and zero-width characters, typographic quotes and dashes, words
+split by a hyphen at a line break, and all runs of white space. A quote that leaves something out with an
+ellipsis (… or ... or […]) matches when its parts are found in order.
+
+`content_hash` in sources.yaml records the hash of the normalised copy when the source was read. A copy whose
+hash differs has changed since then, and the facts that cite it should be checked again.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import unicodedata
+from pathlib import Path
+from typing import Any
+
+from .loader import Package
+
+SNAPSHOT_DIR = "snapshots"
+_INVISIBLE = dict.fromkeys(map(ord, "­​‌‍⁠﻿"), None)
+_PUNCT = str.maketrans({"‘": "'", "’": "'", "‚": "'", "‛": "'", "′": "'",
+                        "“": '"', "”": '"', "„": '"', "‟": '"', "«": '"', "»": '"',
+                        "″": '"', "‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-",
+                        "―": "-", "−": "-", " ": " ", " ": " ", " ": " "})
+_ELLIPSIS = re.compile(r"\s*(?:\[\s*(?:…|\.\.\.)\s*\]|…|\.\.\.)\s*")
+
+
+def normalise(text: str, join_hyphenation: bool = True) -> str:
+    text = unicodedata.normalize("NFKC", text).translate(_INVISIBLE).translate(_PUNCT)
+    if join_hyphenation:
+        text = re.sub(r"(\w)-[ \t]*\r?\n\s*(\w)", r"\1\2", text)  # avstav-\nning -> avstavning
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def content_hash(text: str) -> str:
+    return "sha256:" + hashlib.sha256(normalise(text).encode("utf-8")).hexdigest()
+
+
+def _parts(quote: str) -> list[str]:
+    # NFKC turns … into ..., so split before normalising
+    return [p for p in (normalise(x) for x in _ELLIPSIS.split(quote)) if p]
+
+
+def _in_order(parts: list[str], text: str) -> bool:
+    pos = 0
+    for p in parts:
+        i = text.find(p, pos)
+        if i < 0:
+            return False
+        pos = i + len(p)
+    return True
+
+
+def find_quote(quote: str, source_text: str) -> str:
+    """'found', 'found_ignoring_case' or 'not_found'."""
+    parts = _parts(quote)
+    if not parts:
+        return "not_found"
+    variants = [normalise(source_text), normalise(source_text, join_hyphenation=False)]
+    if any(_in_order(parts, v) for v in variants):
+        return "found"
+    if any(_in_order([p.casefold() for p in parts], v.casefold()) for v in variants):
+        return "found_ignoring_case"
+    return "not_found"
+
+
+def snapshot_path(pkg: Package, source: dict[str, Any]) -> Path:
+    rel = source.get("snapshot") or f"{SNAPSHOT_DIR}/{source['id']}.txt"
+    path = (pkg.root / rel).resolve()
+    if not path.is_relative_to(pkg.root.resolve()):
+        raise ValueError(f"sources.yaml: {source['id']}: snapshot {rel!r} ligger utanför paketet")
+    return path
+
+
+def verify_quotes(pkg: Package, only_source: str | None = None) -> dict[str, Any]:
+    sources = pkg.source_index()
+    texts: dict[str, str | None] = {}
+    source_report: dict[str, dict[str, Any]] = {}
+    for sid, s in sorted(sources.items()):
+        if only_source and sid != only_source:
+            continue
+        path = snapshot_path(pkg, s)
+        entry: dict[str, Any] = {"snapshot": path.relative_to(pkg.root.resolve()).as_posix(), "exists": path.exists()}
+        if path.exists():
+            text = path.read_text(encoding="utf-8")
+            texts[sid] = text
+            h = content_hash(text)
+            entry["content_hash"] = h
+            if s.get("content_hash"):
+                entry["hash_state"] = "same" if s["content_hash"] == h else "changed"
+            else:
+                entry["hash_state"] = "not_recorded"
+        else:
+            texts[sid] = None
+        source_report[sid] = entry
+
+    citations = []
+    for fid, fact in sorted(pkg.facts.items()):
+        for i, c in enumerate(fact.data.get("citations") or []):
+            sid = c.get("source")
+            if sid not in texts or not c.get("quote"):
+                continue
+            text = texts[sid]
+            result = "no_snapshot" if text is None else find_quote(c["quote"], text)
+            citations.append({"fact_id": fid, "citation": i, "source": sid, "locator": c.get("locator"),
+                              "quote": c["quote"], "result": result})
+    counts: dict[str, int] = {}
+    for c in citations:
+        counts[c["result"]] = counts.get(c["result"], 0) + 1
+    return {"sources": source_report, "citations": citations, "counts": counts,
+            "changed_sources": [sid for sid, e in source_report.items() if e.get("hash_state") == "changed"]}
+
+
+def render(report: dict[str, Any]) -> str:
+    lines = []
+    for sid, e in report["sources"].items():
+        if not e["exists"]:
+            lines.append(f"- {sid}: ingen textkopia ({e['snapshot']})")
+            continue
+        state = {"same": "oförändrad sedan källan lästes", "changed": "ÄNDRAD sedan källan lästes – kontrollera uppgifterna igen",
+                 "not_recorded": f"content_hash saknas i sources.yaml – lägg till: content_hash: {e['content_hash']}"}[e["hash_state"]]
+        lines.append(f"- {sid}: {e['snapshot']}, {state}")
+    bad = [c for c in report["citations"] if c["result"] in ("not_found", "found_ignoring_case")]
+    for c in bad:
+        what = "hittades inte" if c["result"] == "not_found" else "hittades bara om skillnad i stora och små bokstäver ignoreras"
+        loc = f" ({c['locator']['kind']} {c['locator']['value']})" if c.get("locator") else ""
+        lines.append(f"  {c['fact_id']}: citatet ur {c['source']}{loc} {what}:\n    \"{c['quote']}\"")
+    n = report["counts"]
+    lines.append(f"Citat: {n.get('found', 0)} hittade, {n.get('found_ignoring_case', 0)} med annat skiftläge, "
+                 f"{n.get('not_found', 0)} hittades inte, {n.get('no_snapshot', 0)} utan textkopia.")
+    return "\n".join(lines) + "\n"
