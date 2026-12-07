@@ -93,6 +93,7 @@ kp verify-quotes [--allow-missing]       kp review import <fil> [--apply]
 kp review-web [--port N | --check | --site <mapp>]
 kp mcp | mcp-config [--write] [--absolute] | mcp-check
 kp connect mcp|review-web                kp config get|set template-dir <sökväg>
+kp snapshot <käll-id> [--url|--file]     kp upgrade-template [--ref <tagg>] [--apply]
 ```
 
 Mer finns i `engine/README.md`, `engine/docs/mcp.md`, `engine/docs/review-web.md`,

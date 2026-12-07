@@ -166,3 +166,78 @@ def test_template_readme_from_use_this_template_is_replaced_but_own_readme_kept(
     (b / "README.md").write_text("# Min egen text\n", encoding="utf-8")
     res = new_package(b, t, fields={"id": "b", "title": "Paket B"})
     assert (b / "README.md").read_text(encoding="utf-8") == "# Min egen text\n" and "README.md" in res["kept"]
+
+
+def test_upgrade_template_replaces_merges_adds_and_leaves_edits(tmp_path):
+    from kpkit.upgrade import apply, plan
+    t = tmp_path / "tpl2"
+    t.mkdir()
+    manifest = (Path(__file__).parent / "fixtures" / "helgdagar" / "knowledge-package.yaml").read_text(encoding="utf-8")
+    files = {"knowledge-package.yaml": manifest, "sources.yaml": "[]\n", "TEMPLATE_VERSION": "0.1.0\n",
+             "CLAUDE.md": "regler 1\n", "FORMAT.md": "format 1\n", ".gitignore": "dist/\n",
+             "PACKAGE_README.md": "# {{title}}\n", "facts/.gitkeep": ""}
+
+    def write(**changes):
+        for name, text in {**files, **changes}.items():
+            (t / name).parent.mkdir(parents=True, exist_ok=True)
+            (t / name).write_text(text, encoding="utf-8")
+
+    def git(*a):
+        subprocess.run(["git", "-C", str(t), *a], check=True, capture_output=True)
+
+    write()
+    git("init", "-q")
+    git("add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "v1")
+    git("tag", "v0.1.0")
+    pkg = tmp_path / "pkg"
+    new_package(pkg, t, "v0.1.0", {"id": "mitt-paket"})
+    (pkg / "FORMAT.md").write_text("format 1\negen rad\n", encoding="utf-8")       # the package's own edit
+    (pkg / ".gitignore").write_text("dist/\negen/\n", encoding="utf-8")
+    (pkg / "facts" / "egen.md").write_text("paketets uppgift", encoding="utf-8")
+    old_engine = yaml.safe_load(manifest)["engine"]
+    write(**{"TEMPLATE_VERSION": "0.2.0\n", "CLAUDE.md": "regler 2\n", "FORMAT.md": "format 2\n",
+             ".gitignore": "dist/\nny/\n", "NY.md": "ny fil\n", "PACKAGE_README.md": "# {{title}}\n\n## Läget\n",
+             "knowledge-package.yaml": manifest.replace(f'engine: "{old_engine}"', 'engine: ">=0.1.4,<0.2"')})
+    git("add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "v2")
+    git("tag", "v0.2.0")
+
+    res = plan(pkg, t)
+    actions = {c["path"]: c["action"] for c in res["changes"]}
+    assert actions == {"CLAUDE.md": "replace", "FORMAT.md": "manual", ".gitignore": "merge", "NY.md": "add",
+                       "README.md": "manual"}
+    fmt = next(c for c in res["changes"] if c["path"] == "FORMAT.md")
+    assert "-format 1" in fmt["diff"] and "+format 2" in fmt["diff"]
+    assert res["manifest"]["template_version"] == "0.2.0" and res["manifest"]["engine"] == ">=0.1.4,<0.2"
+    assert (pkg / "CLAUDE.md").read_text(encoding="utf-8") == "regler 1\n"   # a dry run writes nothing
+
+    apply(res, t)
+    assert (pkg / "CLAUDE.md").read_text(encoding="utf-8") == "regler 2\n"
+    assert (pkg / "FORMAT.md").read_text(encoding="utf-8") == "format 1\negen rad\n"
+    assert (pkg / ".gitignore").read_text(encoding="utf-8") == "dist/\negen/\nny/\n"
+    assert (pkg / "NY.md").exists() and (pkg / "facts" / "egen.md").exists()
+    m = yaml.safe_load((pkg / "knowledge-package.yaml").read_text(encoding="utf-8"))
+    assert m["id"] == "mitt-paket" and m["template_version"] == "0.2.0" and m["engine"] == ">=0.1.4,<0.2"
+    assert m["template_source"]["ref"] == "v0.2.0"
+    assert plan(pkg, t)["up_to_date"]
+
+
+def test_upgrade_template_cli_dry_run(git_template, tmp_path, capsys):
+    new_package(tmp_path / "p", git_template, "v0.1.0", {"id": "p"})
+    assert main(["upgrade-template", "-C", str(tmp_path / "p"), "--template", str(git_template)]) == 0
+    out = capsys.readouterr().out
+    assert "0.1.0" in out and "0.2.0" in out and "NEW.md" in out and "Torrkörning" in out
+    assert not (tmp_path / "p" / "NEW.md").exists()
+    assert main(["upgrade-template", "-C", str(tmp_path / "p"), "--template", str(git_template), "--apply"]) == 0
+    assert (tmp_path / "p" / "NEW.md").exists()
+
+
+def test_manifest_lines_keep_backslashes():
+    """A Windows path in template_source: re.sub must not read its backslashes as escapes."""
+    from kpkit.scaffold import _set_line
+    from kpkit.upgrade import _set_source
+    path = "C:\\Users\\anna\\mall"
+    text = _set_source("id: x\ntemplate_source:\n  ref: \"v1\"\n", {"path": path, "ref": "v2"})
+    assert yaml.safe_load(text)["template_source"] == {"path": path, "ref": "v2"}
+    assert yaml.safe_load(_set_line("title: a\n", "title", "D:\\x\\y"))["title"] == "D:\\x\\y"

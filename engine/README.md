@@ -23,6 +23,7 @@ kp --help
 | `topic_skill.py` | Ämnesskillen, med samma svarsregler i paketet, i pluginet, i Copilot och vid fjärr-MCP |
 | `distribute.py` | `kp package`: leveranserna, deras kontroller och publiceringsposterna |
 | `progress.py` | `kp progress`: stegen från idé till publicerad leverans, och nästa steg |
+| `upgrade.py` | `kp upgrade-template`: paketet till en nyare mallversion, med jämförelse mot den gamla |
 | `schemas/` | JSON-scheman för schemaversion 1.0 |
 
 `tests/vectors/recheck.json` innehåller testfall för datumreglerna. Testerna i både Python och

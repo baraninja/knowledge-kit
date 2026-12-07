@@ -8,6 +8,8 @@ import json
 import sys
 from pathlib import Path
 
+import yaml
+
 from . import __version__
 from .export import DEFAULT_OUT, ValidationFailed, build_export, write_export
 from .loader import PackageNotFound, find_package_root, load_package
@@ -471,6 +473,29 @@ def cmd_snapshot(args) -> int:
     return 0
 
 
+def cmd_upgrade_template(args) -> int:
+    from .scaffold import template_dir
+    from .upgrade import apply, plan, render
+    root = find_package_root(Path(args.package) if args.package else None)
+    try:
+        try:
+            tpl = template_dir(args.template)
+        except FileNotFoundError:
+            recorded = ((yaml.safe_load((root / "knowledge-package.yaml").read_text(encoding="utf-8")) or {})
+                        .get("template_source") or {}).get("path")
+            if not recorded or args.template:
+                raise
+            tpl = template_dir(recorded)
+        res = plan(root, tpl, args.ref)
+        if args.apply and not res["up_to_date"]:
+            res = apply(res, tpl, args.ref)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"FEL: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(res, ensure_ascii=False, indent=1) if args.json else render(res, applied=args.apply))
+    return 0
+
+
 def cmd_new(args) -> int:
     from .scaffold import new_package, template_dir
     try:
@@ -613,6 +638,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--language")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_new)
+
+    s = sub.add_parser("upgrade-template", parents=[common],
+                       help="Uppdatera paketet till en nyare mallversion (torrkör utan --apply)")
+    s.add_argument("--template", help="Mallens mapp (standard: KP_TEMPLATE_DIR, kp config eller paketets template_source)")
+    s.add_argument("--ref", help="Mallversion: git-tagg eller commit (standard: mallens senaste tagg)")
+    s.add_argument("--apply", action="store_true", help="Skriv ändringarna (annars en torrkörning)")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_upgrade_template)
 
     s = sub.add_parser("config", help="Visa eller ändra kp:s inställningar (t.ex. template-dir)")
     s.add_argument("action", choices=["get", "set"])

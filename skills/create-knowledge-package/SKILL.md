@@ -30,7 +30,10 @@ Avgör först vilket fall det är:
 
 - **Det finns redan ett paket.** Det gäller om målkatalogen har en `knowledge-package.yaml`, eller om
   argumenten är tomma och den aktuella mappen har en. Då fortsätter du där arbetet slutade:
-  1. Kör `kp progress -C <målkatalog>` och visa stegen för användaren.
+  1. Kör `kp progress -C <målkatalog>` och visa stegen för användaren. Säger steg 1 att mallen finns i
+     en nyare version, föreslår du `kp upgrade-template -C <målkatalog>`. Visa torrkörningen och kör
+     den med `--apply` bara om användaren vill. För sedan in det som ska göras för hand, till exempel
+     ett nytt avsnitt i README, och kör `kp validate`.
   2. Läs `FORMAT.md`, `CLAUDE.md`, `knowledge-package.yaml`, `kp status -C <målkatalog>` och de
      befintliga uppgifterna.
   3. Gör nästa steg som hör till den här skillen (steg 2–5 nedan) och hoppa över det som är klart.
