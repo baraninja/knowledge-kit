@@ -207,21 +207,29 @@ def test_a_docker_that_does_not_start_containers_fails_the_check_in_time(tmp_pat
     assert all(t for _, t in calls)  # every docker command has a time limit
 
 
-def test_a_long_copilot_description_is_cut_between_items(pkg_dir):
+def test_a_copilot_description_that_had_to_be_cut_fails_the_check(pkg_dir):
     from kpkit.loader import parse_frontmatter
+    from kpkit.topic_skill import size
+    assert main(["package", "copilot", "-C", str(pkg_dir), "--today", TODAY]) == 0
+    res = json.loads((delivery(pkg_dir, "copilot") / "kontroll.json").read_text(encoding="utf-8"))
+    (whole,) = [c for c in res["checks"] if c["check"] == "Beskrivningen får plats utan att kortas"]
+    assert whole["ok"] and whole["detail"] == ""  # no explanation when the check passes
     m = pkg_dir / "knowledge-package.yaml"
     data = yaml.safe_load(m.read_text(encoding="utf-8"))
-    data["coverage"]["questions"] = [{"id": f"q{i}", "text": f"Vilka regler gäller för helgdag nummer {i} och dess afton" + " lång" * 30 + "?"}
-                                     for i in range(5)]
+    data["search_aliases"] = [[f"söndagsöverenskommelse{i}", f"helgdagsersättningsnivå{i}"] for i in range(40)]
     m.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
-    assert main(["package", "copilot", "-C", str(pkg_dir), "--today", TODAY]) == 0
+    shutil.rmtree(pkg_dir / "dist" / "leveranser")  # one delivery at a time, for delivery()
+    assert main(["package", "copilot", "-C", str(pkg_dir), "--today", TODAY]) == 1
     d = delivery(pkg_dir, "copilot")
     with zipfile.ZipFile(next(d.glob("*.zip"))) as z:
         desc = parse_frontmatter(z.read("SKILL.md").decode("utf-8"), "SKILL.md")[0]["description"]
-    assert len(desc) <= 1024 and desc.endswith("lång…")  # a whole word, then the mark
+    assert size(desc) <= 1024 and desc.endswith("…") and desc[-2].isdigit()  # whole words only, then the mark
     res = json.loads((d / "kontroll.json").read_text(encoding="utf-8"))
     (short,) = [c for c in res["checks"] if c["check"] == "Beskrivningen får plats utan att kortas"]
-    assert not short["ok"] and short["level"] == "warning" and "distribution.when_to_use" in short["detail"]
+    assert not short["ok"] and short["level"] == "error" and "distribution.description" in short["detail"]
+    data["distribution"] = {"description": "Allmänna helgdagar.", "when_to_use": "helgdagar, röda dagar"}
+    m.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    assert main(["package", "copilot", "-C", str(pkg_dir), "--today", TODAY]) == 0
 
 
 mcp = pytest.importorskip("mcp")

@@ -61,14 +61,32 @@ Skillen säger åt Copilot att själv jämföra granskningsdatumen med dagens da
 Kontrollerna gäller Copilots regler:
 
 - namnet: gemener, siffror och bindestreck, högst 64 tecken
-- beskrivningen: högst 1 024 tecken. Copilot har inget `when_to_use`, så beskrivningen räknar också upp
-  ämnen och frågor. Blir den för lång kortas den efter ett helt ämne eller ord och slutar med "…". Det ger
-  en notering i kontrollen. Välj då själv orden med `distribution.when_to_use` i manifestet.
+- beskrivningen: högst 1 024 byte i UTF-8. Det är okänt om Copilot räknar tecken eller byte. Å, ä och ö
+  tar två byte var, så byte är det säkra måttet.
 - `SKILL.md` i roten, utan omslutande mapp
 - bara filtyperna `.md` och `.json`
 - ZIP-filen under 50 MB
 
 Dessutom kontrolleras att varje uppgift i exporten finns i `kunskap.md`.
+
+**Beskrivningen.** Copilot har inget `when_to_use`. Den väljer skillen bara utifrån beskrivningen, som
+därför räknar upp vad skillen används till. Standardtexten innehåller:
+
+- titeln
+- en mening om vad skillen gör
+- *Använd vid frågor om:* följt av ämnenas namn och orden i `search_aliases`
+
+Hela frågor och målgruppen tas inte med, så att texten håller sig kort.
+
+Blir den ändå för lång kortas den efter ett helt ord och slutar med "…". **Då faller kontrollen**, och
+leveransen godkänns inte. Copilot ska inte välja skillen utifrån en text som har kapats på måfå. Skriv i
+stället en kort `distribution.description` och `distribution.when_to_use` i manifestet:
+
+```yaml
+distribution:
+  description: "Källbelagd vägledning för chefer och HR i kommunal äldreomsorg om förebyggande omställning."
+  when_to_use: "KOM-KR, Omställningsfonden, förebyggande insatser, studieledighet, validering, Äldreomsorgslyftet"
+```
 
 Filen laddas upp i Copilot Chat under *Agenter > Fler agenter > Lägg till > Ladda upp skill*, eller i
 Agent Builder under *Konfigurera > Skills*. Det kräver en Microsoft 365 Copilot-licens.

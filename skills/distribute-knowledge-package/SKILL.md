@@ -84,8 +84,10 @@ Kontrollerna:
   hemkatalogen eller paketets mapp.
 - **Copilot-ZIP:** att `SKILL.md` ligger i roten och följer Copilots regler för namn, beskrivning och
   längd, att alla filer finns och har tillåtna filtyper, att exporten är byte för byte densamma som
-  utgåvans och att varje uppgift finns med. Kortades beskrivningen ger det en notering. Föreslå då
-  `distribution.when_to_use` i manifestet.
+  utgåvans och att varje uppgift finns med.
+- **Om beskrivningen kortades** faller kontrollen. Beskrivningen får vara högst 1 024 byte i UTF-8.
+  Föreslå en kort `distribution.description` och `distribution.when_to_use` i manifestet, med paketets
+  viktigaste begrepp, och bygg om. Ändra manifestet bara om användaren godkänner texten.
 - **Claude Code-plugin:** att filerna går att läsa, att MCP-servern startar från pluginets egen
   `.mcp.json` och svarar med utgåvans ID, och `claude plugin validate` om Claude Code finns på datorn.
 - **Fjärr-MCP:** att tjänsten startar lokalt över HTTP, att `/healthz` visar utgåvan, att ett anrop utan

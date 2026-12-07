@@ -20,7 +20,7 @@ def test_frontmatter_survives_colons_quotes_and_backslashes(target):
     text = render(MANIFEST, target, None)
     meta, body = parse_frontmatter(text, "SKILL.md")
     assert meta["name"] == "sysselsattningsgrad"
-    assert meta["description"].startswith(MANIFEST["title"] + ". Källbelagd vägledning för analytiker")
+    assert meta["description"].startswith(MANIFEST["title"] + ". Källbelagd vägledning ur kunskapspaketet")
     assert ("when_to_use" in meta) == (target != "copilot")
     assert check_text(text, target) == []
     assert "{{" not in yaml.safe_dump(meta, allow_unicode=True)
@@ -37,14 +37,39 @@ def test_only_the_package_skill_may_run_kp_and_both_may_use_the_mcp_tools():
         assert "allowed-tools" not in parse_frontmatter(render(MANIFEST, target), "x")[0]
 
 
-def test_shorten_cuts_after_a_list_item_or_a_word():
-    from kpkit.topic_skill import is_shortened, shorten
+def test_shorten_counts_bytes_and_cuts_after_a_list_item_or_a_word():
+    from kpkit.topic_skill import is_shortened, shorten, size
     assert shorten("kort", 10) == "kort"
-    s = shorten("Använd vid frågor om: helgdagar; aftnar; klämdagar", 40)
-    assert s == "Använd vid frågor om: helgdagar; aftnar…" and len(s) <= 40 and is_shortened(s)
+    assert shorten("words: one; two; three", 20) == "words: one; two…"
+    assert shorten("a, bb, ccc, dddd", 12) == "a, bb…"
     s = shorten("ett två tre fyra fem sex sju åtta", 20)
-    assert s == "ett två tre fyra…" and len(s) <= 20
+    assert s == "ett två tre fyra…" and size(s) <= 20
+    # 15 characters fit in 20, but 27 bytes do not: å, ä and ö take two bytes each in UTF-8
+    s = shorten("åäö åäö åäö åäö", 20)
+    assert s == "åäö åäö…" and size(s) <= 20 and is_shortened(s)
     assert not is_shortened(shorten("x" * 10, 10))
+
+
+def test_description_limit_is_counted_in_bytes():
+    from kpkit.topic_skill import MAX_DESCRIPTION
+    desc = "ä" * (MAX_DESCRIPTION // 2 + 1)  # under the limit in characters, over it in bytes
+    problems = check_text(f'---\nname: "a"\ndescription: "{desc}"\n---\n', "copilot")
+    assert problems and "byte" in problems[0]
+
+
+def test_default_description_is_short_and_names_topics_and_search_words():
+    m = {**MANIFEST, "audience": ["Chef i kommunal äldreomsorg (enhetschef, verksamhetschef, äldreomsorgschef)"],
+         "search_aliases": [["lön", "lönekostnad"], ["Lön", "personalkostnad"]]}
+    meta = parse_frontmatter(render(m, "copilot"), "x")[0]
+    assert "Definitioner" in meta["description"] and "lönekostnad, personalkostnad" in meta["description"]
+    assert meta["description"].count("lön,") == 1  # each word once, whatever its case
+    assert "N00242" not in meta["description"]  # no whole questions
+    assert "enhetschef" not in meta["description"]  # not the whole audience
+    assert meta["description"].count(MANIFEST["title"]) == 1  # the title once, not again in the list
+    plugin = parse_frontmatter(render(m, "plugin"), "x")[0]
+    assert "Definitioner" in plugin["when_to_use"] and "Använd vid frågor om" not in plugin["description"]
+    bare = {k: v for k, v in MANIFEST.items() if k != "topics"}
+    assert parse_frontmatter(render(bare, "plugin"), "x")[0]["when_to_use"] == MANIFEST["title"]
 
 
 def test_names_follow_copilot_rules():

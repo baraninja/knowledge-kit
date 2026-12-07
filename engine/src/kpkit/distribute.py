@@ -26,7 +26,7 @@ from typing import Any
 from . import __version__
 from .export import DEFAULT_OUT, build_export, write_export
 from .loader import Package, parse_frontmatter
-from .topic_skill import check_text, is_shortened, render, skill_name
+from .topic_skill import check_text, is_shortened, render, size, skill_name
 
 FORMATS = {"copilot": "Copilot-ZIP", "claude-plugin": "Claude Code-plugin", "remote-mcp": "Fjärr-MCP"}
 DELIVERIES = Path("dist") / "leveranser"
@@ -425,8 +425,8 @@ def check_copilot(d: Path, rec: dict[str, Any], c: Checks) -> None:
     zpath = d / rec["artifact"]
     if not c.add("ZIP-filen finns", zpath.exists(), str(zpath)):
         return
-    size = zpath.stat().st_size
-    c.add("ZIP-filen är under 50 MB (gränsen i Agent Builder)", size < COPILOT_MAX_BYTES, f"{size} byte")
+    zip_bytes = zpath.stat().st_size
+    c.add("ZIP-filen är under 50 MB (gränsen i Agent Builder)", zip_bytes < COPILOT_MAX_BYTES, f"{zip_bytes} byte")
     with zipfile.ZipFile(zpath) as z:
         names = z.namelist()
         c.add("SKILL.md ligger i ZIP-filens rot, utan omslutande mapp", "SKILL.md" in names, ", ".join(names[:5]))
@@ -436,10 +436,13 @@ def check_copilot(d: Path, rec: dict[str, Any], c: Checks) -> None:
         problems = check_text(skill, "copilot")
         c.add("SKILL.md följer Copilots regler (name, description, under 20 000 tecken)", not problems, "; ".join(problems))
         if not problems:
-            meta, _ = parse_frontmatter(skill, "SKILL.md")
-            c.add("Beskrivningen får plats utan att kortas", not is_shortened(meta.get("description") or ""),
-                  "den kortades till 1 024 tecken. Välj själv vad Copilot ska känna igen med "
-                  "distribution.when_to_use i knowledge-package.yaml", warn=True)
+            # Copilot chooses the skill from the description alone, so a description that was cut is an error:
+            # what Copilot should recognise has to be chosen in the manifest, not left to the cut.
+            desc = parse_frontmatter(skill, "SKILL.md")[0].get("description") or ""
+            whole = not is_shortened(desc)
+            c.add("Beskrivningen får plats utan att kortas", whole,
+                  "" if whole else f"den blev för lång och kortades till {size(desc)} byte. Skriv en kort "
+                  "distribution.description och distribution.when_to_use i knowledge-package.yaml")
         c.add("SKILL.md anger utgåve-ID:t", rec["release"]["release_id"] in skill)
         bad = [n for n in names if not n.endswith("/") and Path(n).suffix.lower() not in COPILOT_TYPES]
         c.add("Bara filtyper som Copilot läser (.md, .json)", not bad, ", ".join(bad))
