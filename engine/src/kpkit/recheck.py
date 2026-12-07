@@ -93,7 +93,8 @@ def queue(pkg: Package, today: dt.date, horizon: int | None = None, max_sources:
                             "kind": s.get("kind"), "accessed_on": s.get("accessed_on"), "review_by": s.get("review_by"),
                             "snapshot": path.relative_to(pkg.root.resolve()).as_posix(),
                             "snapshot_fetched_on": (log.get(sid) or {}).get("fetched_on"),
-                            "facts": list(by_source.get(sid, [])), "watch": [], "reasons": [], "priority": 9, "earliest": None}
+                            "facts": list(by_source.get(sid, [])), "watch": [], "reasons": [], "priority": 9, "earliest": None,
+                            "due_facts": []}
         return entries[sid]
 
     def due(e: dict[str, Any], when: str | None, why: str, priority: int) -> None:
@@ -115,6 +116,7 @@ def queue(pkg: Package, today: dt.date, horizon: int | None = None, max_sources:
                                "facts": w.get("facts") or [], "cadence": w.get("cadence"), "last_checked": w.get("last_checked")})
             e["reasons"].append(f"bevakningspunkten {w['id']} ({state})")
             e["priority"] = min(e["priority"], 0 if state == "overdue" else 1)
+            e["due_facts"] += [f for f in w.get("facts") or [] if f in pkg.facts and f not in e["due_facts"]]
             e["earliest"] = min([d for d in (e["earliest"], (w.get("expected") or {}).get("from")) if d], default=None)
     for sid in sorted(sources):
         if only and only not in (sid, *by_source.get(sid, [])) and not any(w["source"] == sid and w["id"] == only for w in pkg.watch):
@@ -127,19 +129,46 @@ def queue(pkg: Package, today: dt.date, horizon: int | None = None, max_sources:
             when = review_by_effective(f, sources)
             if when and parse_date(when) <= limit:
                 fact_dates.setdefault(when, []).append(fid)
+                e["due_facts"].append(fid)
             if f.get("check", {}).get("status") == "not_checked":
                 e["reasons"].append(f"{fid} är inte kontrollerad")
                 e["priority"] = min(e["priority"], 4)
+                if fid not in e["due_facts"]:
+                    e["due_facts"].append(fid)
         for when, fids in sorted(fact_dates.items()):
             due(e, when, f"granskningsdatum för {', '.join(fids) if len(fids) <= 3 else f'{len(fids)} uppgifter'}", 3)
         if only or everything:
             e["reasons"] = e["reasons"] or ["vald"]
     picked = [e for e in entries.values() if e["reasons"] and e["facts"] + e["watch"]
               and (not only or only in (e["source"], *e["facts"], *(w["id"] for w in e["watch"])))]
-    picked.sort(key=lambda e: (e["priority"], e["earliest"] or "9999", e["source"]))
-    later = picked[max_sources:]
+    # Among equals, the source read longest ago goes first, so one just read does not hold the others back.
+    picked.sort(key=lambda e: (e["priority"], e["earliest"] or "9999", str(e["accessed_on"] or ""), e["source"]))
+    run: list[dict[str, Any]] = []
+    for e in picked:
+        if any(e is r for r in run):
+            continue
+        # A fact is renewed only when every source it cites is confirmed in the same run, so the other sources
+        # of the facts that made this source due come along, even past the limit for the first source.
+        unit = [e]
+        if not only:
+            for fid in e["due_facts"]:
+                others = sorted({c.get("source") for c in pkg.facts[fid].data.get("citations") or []} - {e["source"]})
+                for sid in others:
+                    if sid in sources and sid in by_source:
+                        o = entry(sid)
+                        if not any(o is u for u in unit + run):
+                            unit.append(o)
+                        why = f"{fid} citerar också {e['source']}"
+                        if why not in o["reasons"]:
+                            o["reasons"].append(why)
+        if len(run) >= max_sources or (run and len(run) + len(unit) > max_sources):
+            break
+        run += unit
+    later = [e for e in picked if not any(e is r for r in run)]
+    for e in run + later:
+        e.pop("due_facts", None)
     return {"package": pkg.id, "today": today.isoformat(), "horizon_days": horizon, "max_sources": max_sources,
-            "settings": settings(pkg.manifest), "sources": picked[:max_sources],
+            "settings": settings(pkg.manifest), "sources": run,
             "not_this_run": [e["source"] for e in later], "watch": watch_view}
 
 
@@ -400,8 +429,13 @@ def import_results(pkg: Package, results: dict[str, Any], today: dt.date, apply:
         if wr["outcome"] == "news":
             rep["watch_news"].append(row)
 
+    try:  # worked out in the dry run as well, so that --apply does not fail where the dry run passed
+        new = _edits(pkg, rep)
+    except (RecheckError, StopIteration) as exc:
+        raise RecheckError(f"kan inte föra in datumen: {exc or 'front matter saknar avslutande ---'}") from exc
     if apply:
-        _apply(pkg, rep)
+        for path, text in new.items():  # everything is worked out before anything is written
+            path.write_text(text, encoding="utf-8", newline="\n")
     rep["run"] = run
     rep["applied"] = apply
     return rep
@@ -430,18 +464,31 @@ def _set_in_block(lines: list[str], start: int, end: int, pad: str, key: str, va
 
 
 def set_item_keys(text: str, item_id: str, values: dict[str, str]) -> str:
-    """Set keys in the list item `- id: item_id` of a YAML list file."""
+    """Set keys in the list item whose id is item_id, in a YAML list file. The keys may come in any order."""
     lines = text.split("\n")
+    want = re.compile(r"id:\s*['\"]?" + re.escape(item_id) + r"['\"]?\s*(#.*)?$")
+    top = None  # the indentation of the file's own list; nested lists are left alone
     for i, ln in enumerate(lines):
-        m = re.match(r"^(\s*)-(\s+)id:\s*['\"]?" + re.escape(item_id) + r"['\"]?\s*(#.*)?$", ln)
-        if m:
-            pad = m.group(1) + " " + m.group(2)
-            end = i + 1
-            while end < len(lines) and (not lines[end].strip() or len(lines[end]) - len(lines[end].lstrip()) >= len(pad)):
-                end += 1
-            for key, value in values.items():
+        m = re.match(r"^(\s*)-(\s+)(\S.*)?$", ln)
+        if not m or ln.lstrip().startswith("#"):
+            continue
+        top = m.group(1) if top is None else top
+        if m.group(1) != top:
+            continue
+        pad = m.group(1) + " " + m.group(2)
+        end = i + 1
+        while end < len(lines) and (not lines[end].strip() or len(lines[end]) - len(lines[end].lstrip()) >= len(pad)):
+            end += 1
+        if not (want.match(m.group(3) or "") or any(want.match(lines[j][len(pad):]) for j in range(i + 1, end)
+                                                     if lines[j].startswith(pad) and not lines[j][len(pad)].isspace())):
+            continue
+        for key, value in values.items():
+            first = re.match(r"^" + re.escape(key) + r":(\s|$)", m.group(3) or "")
+            if first:  # the key stands on the item's first line, after the dash
+                lines[i] = f"{m.group(1)}-{m.group(2)}{key}: {_yaml_scalar(value)}"
+            else:
                 end += _set_in_block(lines, i + 1, end, pad, key, value)
-            return "\n".join(lines)
+        return "\n".join(lines)
     raise RecheckError(f"hittar inte posten {item_id!r}")
 
 
@@ -468,7 +515,8 @@ def set_fact_dates(text: str, checked_on: str, method: str, review_by: str | Non
     return "\n".join(lines)
 
 
-def _apply(pkg: Package, rep: dict[str, Any]) -> None:
+def _edits(pkg: Package, rep: dict[str, Any]) -> dict[Path, str]:
+    """The new text of every file the import changes. Nothing is written."""
     new: dict[Path, str] = {}
 
     def edit(path: Path, fn) -> None:
@@ -492,8 +540,7 @@ def _apply(pkg: Package, rep: dict[str, Any]) -> None:
     for r in rep["watch"]:
         if r.get("last_checked") and (r["last_checked"][0] or "") < r["last_checked"][1]:
             edit(wpath, lambda t, r=r: set_item_keys(t, r["id"], {"last_checked": r["last_checked"][1]}))
-    for path, text in new.items():  # everything is worked out before anything is written
-        path.write_text(text, encoding="utf-8", newline="\n")
+    return new
 
 
 def append_log(pkg: Package, rep: dict[str, Any]) -> Path:

@@ -24,7 +24,7 @@ som följer mallen, oavsett ämne. Den använder paketets egna käll-ID, uppgift
    ```yaml
    maintenance:
      horizon_days: 30          # källor vars granskningsdatum infaller inom så många dagar kommer med
-     max_sources: 8            # högst så många källor per körning
+     max_sources: 8            # högst så många källor per körning (fler om en uppgift citerar flera)
      pull_request: draft       # none (standard) eller draft: förslagen blir en utkast-PR
      base_branch: main
      branch_prefix: underhall/
