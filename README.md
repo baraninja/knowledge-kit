@@ -9,7 +9,7 @@ arbetstillstånd.
 |---|---|
 | Motorn `kp`: validering, regler, export, granskningsimport, MCP-server och granskningswebb | `engine/` |
 | Mallen, som kan bli ett GitHub Template Repository | [knowledge-package-template](https://github.com/baraninja/knowledge-package-template) (eget repo) |
-| Skills: `/create-knowledge-package`, `/create-knowledge-review-web`, `/create-knowledge-mcp`, `/distribute-knowledge-package` | `skills/` |
+| Skills: `/create-knowledge-package`, `/create-knowledge-review-web`, `/create-knowledge-mcp`, `/distribute-knowledge-package`, `/maintain-knowledge-package` | `skills/` |
 | Ett testskript för hela granskningscykeln, med MCP och webben | `scripts/e2e_review_cycle.py` |
 
 Mallen ligger i ett eget repo, eftersom ett Template Repository måste ha mallen i repots rot.
@@ -22,11 +22,13 @@ Mallen ligger i ett eget repo, eftersom ett Template Repository måste ha mallen
 /create-knowledge-mcp        →  MCP-server för Claude Code i paketet
 /distribute-knowledge-package →  Copilot-ZIP, Claude Code-plugin eller fjärr-MCP, byggd och kontrollerad
                                  publicering som ett eget steg
+/maintain-knowledge-package  →  uppgifterna kontrolleras mot källorna igen, manuellt eller schemalagt;
+                                 ändringar blir förslag för sakkunnig granskning
 ```
 
 `kp progress -C <paket>` visar när som helst vilka steg som är klara och vad som är nästa steg. Läget
 läses ur paketet, så arbetet kan fortsätta i en ny Claude Code-session eller av en annan person. Se
-[snabbstarten](docs/snabbstart.md).
+[snabbstarten](docs/snabbstart.md). Hur ett paket hålls aktuellt står i [underhåll](docs/underhall.md).
 
 ## Installera
 
@@ -50,7 +52,7 @@ sökvägen: `./install.sh <mallens-sökväg>` eller `install.ps1 -Template <sök
 bort länkarna och `kp`, men rör inga paket.
 
 Behöver du bara motorn, till exempel i CI, räcker
-`uv tool install "git+https://github.com/baraninja/knowledge-kit@v0.1.3#subdirectory=engine"`.
+`uv tool install "git+https://github.com/baraninja/knowledge-kit@v0.1.6#subdirectory=engine"`.
 
 Skriptet kan köras igen utan att något dubbleras. En befintlig skill med samma namn som inte är vår
 länk lämnas orörd. Starta en ny Claude Code-session för att se kommandona.
@@ -61,7 +63,9 @@ körning utan gränssnitt startar du den med `claude -p "/create-knowledge-packa
 `/create-knowledge-mcp`, `/create-knowledge-review-web` och `/distribute-knowledge-package` kan också
 köras av Claude när du uttryckligen ber om att koppla MCP, granskningswebben eller göra en leverans. De
 ändrar bara paketet och dess `dist/`, ger samma resultat när de körs igen och publicerar ingenting utan
-att du ber om det.
+att du ber om det. `/maintain-knowledge-package` kan köras av Claude när du ber om underhåll eller
+källkontroll, och av ett schemalagt jobb. Den ändrar bara datum utan att fråga, och bara där källstödet är
+verifierat. Allt annat blir förslag.
 
 ## Kommandona
 
@@ -70,6 +74,7 @@ att du ber om det.
 /create-knowledge-mcp <paketsökväg>
 /create-knowledge-review-web <paketsökväg> [port=8765]
 /distribute-knowledge-package <paketsökväg> [form=copilot|claude-plugin|fjärr-mcp] [publicera]
+/maintain-knowledge-package <paketsökväg> [schemalagd] [max-källor=N] [käll-, uppgifts- eller bevaknings-ID]
 ```
 
 | Kommando | Resultat | Om det körs igen |
@@ -78,6 +83,7 @@ att du ber om det.
 | `create-knowledge-mcp` | En export, servern `kp-<id>` i paketets `.mcp.json`, ett avsnitt i README och en provkörning med riktiga MCP-anrop (`kp mcp-check`). Posten innehåller inga sökvägar från datorn och kan checkas in. | Konfigurationen ändras inte. En post som har ändrats för hand lämnas orörd, om du inte ger `--force`. En post från en äldre `kp`, med sökvägar från en viss dator, byts ut. |
 | `create-knowledge-review-web` | En export, ett avsnitt om granskning i README, en rad i `.gitignore`, en provkörning (`kp review-web --check`) och, om du ber om det, webben startad lokalt. För in en sakkunnigs granskning efter en torrkörning. | README och `.gitignore` ändras inte. |
 | `distribute-knowledge-package` | En leverans av den aktuella utgåvan i vald form, i `dist/leveranser/<utgåva>/`, med maskinella kontroller. Publicerar bara om du väljer det, och för då in publiceringen i paketet. | Leveransen byggs om från samma utgåva. En publicering förs in en gång. |
+| `maintain-knowledge-package` | Källor valda efter granskningsdatum och bevakningspunkter, en agent per källa som jämför uppgifterna med källans text, nya kontrolldatum där källstödet är verifierat (`kp recheck import`), förslag för ändringar i sak, en rapport i `maintenance/` och, om det är inställt, en utkast-PR. | Källor som redan är kontrollerade kommer inte med i kön förrän deras granskningsdatum närmar sig igen. |
 
 MCP-servern och granskningswebben kan kopplas in var för sig. Båda läser samma export och använder
 samma regler i motorn.
@@ -94,6 +100,7 @@ kp review-web [--port N | --check | --site <mapp>]
 kp mcp | mcp-config [--write] [--absolute] | mcp-check
 kp connect mcp|review-web                kp config get|set template-dir <sökväg>
 kp snapshot <käll-id> [--url|--file]     kp upgrade-template [--ref <tagg>] [--apply]
+kp recheck queue | brief <källa> | import <fil> [--apply] [--markdown]
 ```
 
 Mer finns i `engine/README.md`, `engine/docs/mcp.md`, `engine/docs/review-web.md`,

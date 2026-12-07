@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://knowledge-kit.local/schemas/1.0/recheck.schema.json",
+  "title": "Results of a source check (kp recheck import)",
+  "description": "Written by /maintain-knowledge-package from its agents' answers: one entry per fact and source, and one per watch point that was looked at.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "package",
+    "run",
+    "checks"
+  ],
+  "properties": {
+    "format": {
+      "const": "kp-recheck/1"
+    },
+    "package": {
+      "$ref": "#/$defs/id",
+      "description": "The package id in knowledge-package.yaml."
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "date",
+        "by"
+      ],
+      "properties": {
+        "date": {
+          "$ref": "#/$defs/date"
+        },
+        "by": {
+          "type": "string",
+          "minLength": 1,
+          "description": "e.g. maintain-knowledge-package (manuell) or (schemalagd)"
+        },
+        "mode": {
+          "enum": [
+            "manual",
+            "scheduled"
+          ]
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        }
+      }
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fact",
+          "source",
+          "checked_on",
+          "status",
+          "evidence"
+        ],
+        "properties": {
+          "fact": {
+            "$ref": "#/$defs/id"
+          },
+          "source": {
+            "$ref": "#/$defs/id"
+          },
+          "checked_on": {
+            "$ref": "#/$defs/date"
+          },
+          "status": {
+            "enum": [
+              "confirmed",
+              "changed",
+              "conflict",
+              "unreadable"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 600,
+            "description": "Verbatim from the text copy, or what happened when it could not be read."
+          },
+          "locator": {
+            "type": "string"
+          },
+          "observed": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "watch": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "checked_on",
+          "outcome",
+          "evidence"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "checked_on": {
+            "$ref": "#/$defs/date"
+          },
+          "outcome": {
+            "enum": [
+              "news",
+              "nothing_new",
+              "unreadable"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 600
+          },
+          "observed": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "date": {
+      "type": "string",
+      "format": "date"
+    }
+  }
+}

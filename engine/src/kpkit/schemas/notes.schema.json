@@ -170,6 +170,62 @@
           }
         }
       }
+    },
+    "watch": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "what",
+          "source"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "what": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What to look for, e.g. the new amount for next year."
+          },
+          "source": {
+            "$ref": "#/$defs/id",
+            "description": "The source in sources.yaml where it is published."
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "description": "Facts that change when it is published."
+          },
+          "cadence": {
+            "type": "string",
+            "description": "How often it is published, e.g. every autumn."
+          },
+          "expected": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "$ref": "#/$defs/date"
+              },
+              "to": {
+                "$ref": "#/$defs/date"
+              }
+            },
+            "description": "The window in which the next publication is expected. Move it when the publication has been handled."
+          },
+          "last_checked": {
+            "$ref": "#/$defs/date"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
     }
   }
 }

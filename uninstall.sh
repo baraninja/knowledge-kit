@@ -3,7 +3,7 @@
 set -euo pipefail
 KIT="$(cd "$(dirname "$0")" && pwd)"
 SKILLS_DIR="${CLAUDE_SKILLS_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills}"
-for s in create-knowledge-package create-knowledge-mcp create-knowledge-review-web distribute-knowledge-package; do
+for s in create-knowledge-package create-knowledge-mcp create-knowledge-review-web distribute-knowledge-package maintain-knowledge-package; do
   link="$SKILLS_DIR/$s"
   if [ -L "$link" ] && [ "$(readlink "$link")" = "$KIT/skills/$s" ]; then rm "$link" && echo "tog bort /$s"; fi
 done

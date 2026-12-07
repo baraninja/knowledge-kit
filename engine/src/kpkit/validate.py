@@ -162,7 +162,8 @@ def validate_package(pkg: Package, today: dt.date) -> Report:
 
     # Notes
     for fname, defs, items in (("notes/open-questions.yaml", "open_questions", pkg.open_questions),
-                               ("notes/conflicts.yaml", "conflicts", pkg.conflicts)):
+                               ("notes/conflicts.yaml", "conflicts", pkg.conflicts),
+                               ("notes/watch.yaml", "watch", pkg.watch)):
         if not _schema(_validator("notes.schema.json", defs), items, fname, rep):
             continue
         for it in items:
@@ -174,6 +175,10 @@ def validate_package(pkg: Package, today: dt.date) -> Report:
                 if f not in pkg.facts:
                     rep.errors.append(f"{fname}: {iid}: hänvisar till okänd uppgift {f!r}")
             srcs = list(it.get("sources") or []) + [o["source"] for o in it.get("observations") or []]
+            if fname == "notes/watch.yaml":
+                srcs.append(it["source"])
+                exp = it.get("expected") or {}
+                _check_date_order(f"{fname}: {iid}", exp.get("from"), exp.get("to"), "expected.to ligger före expected.from", rep)
             res = it.get("resolution") or {}
             if res.get("preferred_source"):
                 srcs.append(res["preferred_source"])
