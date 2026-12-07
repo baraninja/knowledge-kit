@@ -74,7 +74,8 @@ def progress(pkg: Package, today: dt.date) -> dict[str, Any]:
         steps.append(_step("fragor", "Frågorna är kopplade till svaren", TODO, "", "Kommer efter underlaget"))
     elif unlinked or unanswered:
         steps.append(_step("fragor", "Frågorna är kopplade till svaren", PARTLY,
-                           ("okopplade: " + ", ".join(unlinked) if unlinked else "") + ("; obesvarade: " + ", ".join(unanswered) if unanswered else ""),
+                           "; ".join(x for x in ("okopplade: " + ", ".join(unlinked) if unlinked else "",
+                                                 "obesvarade: " + ", ".join(unanswered) if unanswered else "") if x),
                            "Koppla frågorna i coverage.questions med answered_by och open", f"kp status -C {arg}"))
     else:
         steps.append(_step("fragor", "Frågorna är kopplade till svaren", DONE, f"{len(qs)} frågor"))
@@ -84,6 +85,7 @@ def progress(pkg: Package, today: dt.date) -> dict[str, Any]:
         n = vq["counts"]
         bad = n.get("not_found", 0) + n.get("found_ignoring_case", 0) + len(vq["changed_sources"])
         missing = [sid for sid, e in vq["sources"].items() if not e["exists"]]
+        no_hash = [sid for sid, e in vq["sources"].items() if e.get("hash_state") == "not_recorded"]
         if not nf:
             steps.append(_step("citat", "Citaten är kontrollerade mot källtexterna", TODO, "", "Kommer efter underlaget"))
         elif bad:
@@ -94,10 +96,27 @@ def progress(pkg: Package, today: dt.date) -> dict[str, Any]:
             steps.append(_step("citat", "Citaten är kontrollerade mot källtexterna", PARTLY,
                                f"{n.get('found', 0)} citat hittade; utan textkopia: {', '.join(missing)}",
                                "Spara källtexterna i snapshots/ och kör kontrollen", f"kp verify-quotes -C {arg}"))
+        elif no_hash:
+            steps.append(_step("citat", "Citaten är kontrollerade mot källtexterna", PARTLY,
+                               f"{n.get('found', 0)} citat hittade; content_hash saknas för {', '.join(no_hash)}",
+                               "Kör kontrollen och lägg in content_hash i sources.yaml", f"kp verify-quotes -C {arg}"))
         else:
             steps.append(_step("citat", "Citaten är kontrollerade mot källtexterna", DONE, f"{n.get('found', 0)} citat hittade"))
     except ValueError as exc:
         steps.append(_step("citat", "Citaten är kontrollerade mot källtexterna", TODO, str(exc), "Rätta sources.yaml"))
+
+    readme = root / "README.md"
+    readme_text = readme.read_text(encoding="utf-8") if readme.exists() else ""
+    skill = root / ".claude" / "skills" / pkg.id / "SKILL.md"
+    todo = [x for x, missing in (("avsnittet Om paketet i README.md", "Skriv här vad paketet ska hjälpa till med" in readme_text or not readme_text),
+                                 (f"ämnesskillen .claude/skills/{pkg.id}/SKILL.md", not skill.exists())) if missing]
+    if not nf:
+        steps.append(_step("beskrivning", "README och ämnesskill", TODO, "", "Kommer efter underlaget"))
+    elif todo:
+        steps.append(_step("beskrivning", "README och ämnesskill", PARTLY if len(todo) == 1 else TODO, "saknas: " + ", ".join(todo),
+                           "Låt skillen skriva README-avsnittet och ämnesskillen (kp topic-skill)", f"/create-knowledge-package {arg}"))
+    else:
+        steps.append(_step("beskrivning", "README och ämnesskill", DONE, f".claude/skills/{pkg.id}/SKILL.md"))
 
     built = root / DEFAULT_OUT
     current = release_id(pkg)
@@ -113,8 +132,7 @@ def progress(pkg: Package, today: dt.date) -> dict[str, Any]:
     has_mcp = mcp.exists() and f"kp-{pkg.id}" in (json.loads(mcp.read_text(encoding="utf-8") or "{}").get("mcpServers") or {})
     steps.append(_step("mcp", "MCP-servern är kopplad och provkörd", DONE if has_mcp else TODO,
                        f".mcp.json har kp-{pkg.id}" if has_mcp else "", "Koppla MCP-servern", f"/create-knowledge-mcp {arg}"))
-    readme = root / "README.md"
-    has_web = readme.exists() and "<!-- kp:review-web -->" in readme.read_text(encoding="utf-8")
+    has_web = "<!-- kp:review-web -->" in readme_text
     steps.append(_step("granskningswebb", "Granskningswebben är kopplad", DONE if has_web else TODO, "",
                        "Koppla granskningswebben så att en sakkunnig kan granska", f"/create-knowledge-review-web {arg}"))
 

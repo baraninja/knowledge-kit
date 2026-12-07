@@ -38,6 +38,23 @@ skrivs till en tillfällig fil som sedan byter namn, så servern läser aldrig e
 i paketets tidszon. Den använder samma funktioner som `kp`. Med miljövariabeln `KP_TODAY=ÅÅÅÅ-MM-DD`
 kan du prova ett annat datum.
 
+## Över HTTP (`kp mcp-http`)
+
+Samma server, med samma verktyg och svar, kan köras över streamable HTTP för en fjärrtjänst:
+
+```sh
+KP_MCP_TOKEN=<token> kp mcp-http --export-dir <mapp> --host 0.0.0.0 --port 8000
+```
+
+- **Slutpunkter.** Varje export under `<mapp>/<paket-id>/knowledge-export.json` får en egen slutpunkt,
+  `/<paket-id>/mcp`. `--export <fil>` kan anges flera gånger.
+- **`/healthz`** visar paketen med utgåve-ID.
+- **Token.** Med `KP_MCP_TOKEN` krävs `Authorization: Bearer <token>`.
+- **Utan sessioner.** Servern sparar inga sessioner och svarar med JSON.
+
+Driftsättningsmallen kommer från `kp package remote-mcp`, som beskrivs i
+[distribution.md](distribution.md).
+
 ## Fält som finns i alla svar
 
 | Fält | Betydelse |

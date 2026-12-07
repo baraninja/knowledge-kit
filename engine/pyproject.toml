@@ -12,6 +12,7 @@ dependencies = [
     "jsonschema>=4.21",
     "packaging>=24",
     "tzdata; sys_platform == 'win32'",  # Windows has no system time zone database
+    "pypdf>=5",
 ]
 
 [project.urls]

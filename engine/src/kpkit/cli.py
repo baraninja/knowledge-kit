@@ -419,6 +419,13 @@ def cmd_verify_quotes(args) -> int:
     except ValueError as exc:
         print(f"FEL: {exc}", file=sys.stderr)
         return 1
+    if args.record_hashes:
+        from .quotes import record_hashes
+        added = record_hashes(pkg.root, rep)
+        for sid in added:
+            rep["sources"][sid]["hash_state"] = "same"
+        if added and not args.json:
+            print(f"content_hash infört i sources.yaml för: {', '.join(added)}")
     n = rep["counts"]
     failed = n.get("not_found", 0) + n.get("found_ignoring_case", 0) + len(rep["changed_sources"])
     missing = n.get("no_snapshot", 0)
@@ -431,6 +438,25 @@ def cmd_verify_quotes(args) -> int:
             print("Källor utan textkopia räknas som fel. Lägg kopian i snapshots/<käll-id>.txt eller kör med --allow-missing.")
         print("Alla citat som kunde kontrolleras finns i källan." if rep["ok"] else "Kontrollen av citaten gick inte igenom.")
     return 0 if rep["ok"] else 1
+
+
+def cmd_snapshot(args) -> int:
+    from .snapshot import SnapshotError, take_snapshot
+    root = find_package_root(Path(args.package) if args.package else None)
+    try:
+        res = take_snapshot(root, args.source_id, args.url, force=args.force)
+    except SnapshotError as exc:
+        print(f"FEL: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=1))
+        return 0
+    state = {"written": "sparad", "unchanged": "oförändrad", "kept": "finns redan (lämnad orörd, använd --force)"}[res["state"]]
+    print(f"{res['source_id']}: {res['url']} ({res['content_type']}) -> {res['snapshot']}, {res['chars']} tecken, {state}")
+    print(f"  content_hash: {res['content_hash']}")
+    if res["state"] != "kept":
+        print("Läs textkopian och citera ur den. Lägg in content_hash i sources.yaml när källan är registrerad.")
+    return 0
 
 
 def cmd_new(args) -> int:
@@ -452,6 +478,8 @@ def cmd_new(args) -> int:
               f"({src['path']}{' @ ' + src['ref'] if src.get('ref') else ''}{' ' + src['commit'][:10] if src.get('commit') else ''}).")
         if res["kept"]:
             print(f"Befintliga filer lämnades orörda: {', '.join(res['kept'])}")
+        if res.get("note"):
+            print(res["note"])
     return 3 if res["state"] == "exists" else 0
 
 
@@ -548,8 +576,16 @@ def build_parser() -> argparse.ArgumentParser:
                        help="Kontrollera att citaten finns i lokala textkopior av källorna (snapshots/<käll-id>.txt)")
     s.add_argument("--source", help="Bara denna källa")
     s.add_argument("--allow-missing", action="store_true", help="Källor utan textkopia räknas inte som fel")
+    s.add_argument("--record-hashes", action="store_true", help="För in content_hash i sources.yaml där den saknas")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_verify_quotes)
+
+    s = sub.add_parser("snapshot", parents=[common], help="Hämta en källas text (HTML eller PDF) till snapshots/<käll-id>.txt")
+    s.add_argument("source_id")
+    s.add_argument("--url", help="Adress (standard: källans url i sources.yaml)")
+    s.add_argument("--force", action="store_true", help="Skriv över en befintlig textkopia")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_snapshot)
 
     s = sub.add_parser("new", help="Skapa ett paket från mallen (rör inget som redan finns)")
     s.add_argument("target")

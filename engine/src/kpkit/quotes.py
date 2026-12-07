@@ -115,6 +115,31 @@ def verify_quotes(pkg: Package, only_source: str | None = None) -> dict[str, Any
             "changed_sources": [sid for sid, e in source_report.items() if e.get("hash_state") == "changed"]}
 
 
+def record_hashes(root, report: dict[str, Any]) -> list[str]:
+    """Add content_hash to each source in sources.yaml that has a snapshot but no recorded hash.
+    A text edit right after the source's `- id:` line, so comments and layout stay as they are.
+    A hash that is recorded and differs is never replaced: that source has changed and must be checked."""
+    import re
+    from pathlib import Path
+
+    path = Path(root) / "sources.yaml"
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    added = []
+    for sid, e in report["sources"].items():
+        if e.get("hash_state") != "not_recorded":
+            continue
+        for i, ln in enumerate(lines):
+            m = re.match(r"^(\s*)-(\s+)id:\s*['\"]?" + re.escape(sid) + r"['\"]?\s*$", ln.rstrip("\n"))
+            if m:
+                indent = m.group(1) + " " + m.group(2)
+                lines.insert(i + 1, f"{indent}content_hash: {e['content_hash']}\n")
+                added.append(sid)
+                break
+    if added:
+        path.write_text("".join(lines), encoding="utf-8")
+    return added
+
+
 def render(report: dict[str, Any]) -> str:
     lines = []
     for sid, e in report["sources"].items():

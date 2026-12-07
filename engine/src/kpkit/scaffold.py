@@ -91,7 +91,14 @@ def _snapshot(template: Path, ref: str | None, into: Path) -> dict[str, Any]:
                               capture_output=True, check=True).stdout
         with tarfile.open(fileobj=BytesIO(data)) as tar:
             tar.extractall(into, filter="data")
-        return {"path": str(template), "ref": ref, "commit": commit}
+        out = {"path": str(template), "ref": ref, "commit": commit}
+        try:  # newer, untagged template commits are not used by default: say so, so a tester can pass --ref HEAD
+            ahead = int(_git(template, "rev-list", "--count", f"{commit}..HEAD"))
+        except (subprocess.CalledProcessError, ValueError):
+            ahead = 0
+        if ahead:
+            out["_newer_commits"] = ahead
+        return out
     if ref:
         raise ValueError(f"{template} är inget git-repo, så mallversionen {ref!r} kan inte väljas")
     shutil.copytree(template, into, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*EXCLUDE_ANYWHERE))
@@ -118,6 +125,7 @@ def new_package(target: Path, template: Path, ref: str | None = None, fields: di
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp)
         source = _snapshot(template, ref, src)
+        newer = source.pop("_newer_commits", 0)
         version = (src / "TEMPLATE_VERSION").read_text(encoding="utf-8").strip() if (src / "TEMPLATE_VERSION").exists() else None
         copied, kept = [], []
         for path in sorted(src.rglob("*")):
@@ -155,8 +163,12 @@ def new_package(target: Path, template: Path, ref: str | None = None, fields: di
         text = text.rstrip("\n") + "\ntemplate_source:\n" + "".join(
             f"  {k}: {json.dumps(v, ensure_ascii=False)}\n" for k, v in source.items() if v)
     manifest.write_text(text, encoding="utf-8")
-    return {"state": "created", "target": str(target), "template_version": version, "template_source": source,
-            "copied": copied, "kept": kept}
+    res = {"state": "created", "target": str(target), "template_version": version, "template_source": source,
+           "copied": copied, "kept": kept}
+    if newer:
+        res["note"] = (f"Mallen har {newer} commit(s) efter {source['ref']} som inte är med. "
+                       "Vill du prova dem anger du --ref HEAD (mallversion=HEAD i skillen).")
+    return res
 
 
 # --- connect ------------------------------------------------------------------------------------

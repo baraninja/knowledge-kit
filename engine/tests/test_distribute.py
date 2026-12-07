@@ -41,7 +41,7 @@ def test_progress_follows_the_package(pkg_dir, capsys):
     assert s["skapat"] == s["underlag"] == s["fragor"] == s["citat"] == "klart"
     assert s["utgava"] == s["leverans"] == s["granskning"] == "kvar" and s["publicerad"] == "valfritt"
     assert main(["progress", "-C", str(pkg_dir), "--today", TODAY]) == 0
-    assert "Nästa steg: Bygg exporten." in capsys.readouterr().out
+    assert "Nästa steg: Låt skillen skriva README-avsnittet och ämnesskillen" in capsys.readouterr().out
     main(["build", "-C", str(pkg_dir), "--today", TODAY])
     assert steps(pkg_dir)["utgava"] == "klart"
     (pkg_dir / "facts" / "datum-paskdagen.md").write_text(
@@ -169,3 +169,75 @@ def test_kp_mcp_runs_from_an_export_alone(pkg_dir, tmp_path):
     entry = {"command": sys.executable, "args": ["-m", "kpkit", "mcp", "--export", "${DATA}/knowledge-export.json"]}
     res = asyncio.run(_check(entry, tmp_path, None, "påskdagen", {"DATA": str(alone.parent)}))
     assert res["search"]["first"][0] == "datum-paskdagen"
+
+
+def test_one_service_serves_several_packages(pkg_dir, tmp_path):
+    import socket
+    import subprocess
+    import sys
+    import time
+    import urllib.request
+
+    from kpkit.mcp_setup import check_http
+    main(["build", "-C", str(pkg_dir), "--today", TODAY])
+    other = tmp_path / "other"
+    shutil.copytree(pkg_dir, other)
+    m = other / "knowledge-package.yaml"
+    m.write_text(m.read_text(encoding="utf-8").replace("id: allmanna-helgdagar", "id: andra-paketet", 1), encoding="utf-8")
+    main(["build", "-C", str(other), "--today", TODAY])
+    data = tmp_path / "data"
+    for p in (pkg_dir, other):
+        pid = yaml.safe_load((p / "knowledge-package.yaml").read_text(encoding="utf-8"))["id"]
+        (data / pid).mkdir(parents=True)
+        shutil.copyfile(p / "dist" / "knowledge-export.json", data / pid / "knowledge-export.json")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    proc = subprocess.Popen([sys.executable, "-m", "kpkit", "mcp-http", "--export-dir", str(data), "--port", str(port)],
+                            stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(60):
+            try:
+                health = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz", timeout=2).read())
+                break
+            except OSError:
+                time.sleep(0.3)
+        assert {p["id"] for p in health["packages"]} == {"allmanna-helgdagar", "andra-paketet"}
+        assert check_http(f"http://127.0.0.1:{port}/andra-paketet/mcp", None, query="påskdagen")["server"]["name"] == "kp-andra-paketet"
+    finally:
+        proc.terminate()
+        proc.wait(10)
+
+
+def test_snapshot_turns_html_into_text_and_records_hashes(pkg_dir, monkeypatch, capsys):
+    from kpkit import snapshot
+    from kpkit.snapshot import html_to_text
+    html = "<html><head><style>x{}</style><script>bad()</script></head><body><nav>Meny</nav><h1>Lag</h1>" \
+           "<p>Med allmän helgdag avses i lag eller annan författning&nbsp;söndag.</p><ul><li>ett</li><li>två</li></ul></body></html>"
+    text = html_to_text(html)
+    assert "bad()" not in text and "x{}" not in text and "Med allmän helgdag avses i lag eller annan författning söndag." in text
+    assert "ett\n" in text and text.endswith("\n")
+    monkeypatch.setattr(snapshot, "fetch", lambda url: (text, "html"))
+    shutil.rmtree(pkg_dir / "snapshots")
+    s = pkg_dir / "sources.yaml"
+    s.write_text("".join(ln for ln in s.read_text(encoding="utf-8").splitlines(True) if "content_hash" not in ln), encoding="utf-8")
+    assert main(["snapshot", "sfs-1989-253", "-C", str(pkg_dir)]) == 0
+    assert (pkg_dir / "snapshots" / "sfs-1989-253.txt").read_text(encoding="utf-8") == text
+    assert main(["snapshot", "sfs-1989-253", "-C", str(pkg_dir)]) == 0 and "oförändrad" in capsys.readouterr().out
+    main(["verify-quotes", "-C", str(pkg_dir), "--record-hashes"])
+    entry = yaml.safe_load(s.read_text(encoding="utf-8"))[0]
+    assert entry["content_hash"].startswith("sha256:")
+    assert main(["validate", "-C", str(pkg_dir), "--today", TODAY]) == 0
+    assert main(["snapshot", "Fel_ID", "-C", str(pkg_dir), "--url", "https://example.org"]) == 1
+
+
+def test_progress_needs_hashes_readme_and_topic_skill(pkg_dir):
+    s = pkg_dir / "sources.yaml"
+    s.write_text("".join(ln for ln in s.read_text(encoding="utf-8").splitlines(True) if "content_hash" not in ln), encoding="utf-8")
+    st = steps(pkg_dir)
+    assert st["citat"] == "delvis" and st["beskrivning"] in ("kvar", "delvis")
+    (pkg_dir / "README.md").write_text("# Paket\n\nOm paketet: helgdagar.\n", encoding="utf-8")
+    skill = pkg_dir / ".claude" / "skills" / "allmanna-helgdagar" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("x", encoding="utf-8")
+    assert steps(pkg_dir)["beskrivning"] == "klart"
