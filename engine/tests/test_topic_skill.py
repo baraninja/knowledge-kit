@@ -37,6 +37,16 @@ def test_only_the_package_skill_may_run_kp_and_both_may_use_the_mcp_tools():
         assert "allowed-tools" not in parse_frontmatter(render(MANIFEST, target), "x")[0]
 
 
+def test_shorten_cuts_after_a_list_item_or_a_word():
+    from kpkit.topic_skill import is_shortened, shorten
+    assert shorten("kort", 10) == "kort"
+    s = shorten("Använd vid frågor om: helgdagar; aftnar; klämdagar", 40)
+    assert s == "Använd vid frågor om: helgdagar; aftnar…" and len(s) <= 40 and is_shortened(s)
+    s = shorten("ett två tre fyra fem sex sju åtta", 20)
+    assert s == "ett två tre fyra…" and len(s) <= 20
+    assert not is_shortened(shorten("x" * 10, 10))
+
+
 def test_names_follow_copilot_rules():
     assert skill_name("a--b-") == "a-b"
     assert skill_name("x" * 80) == "x" * 64

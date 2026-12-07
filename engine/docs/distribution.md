@@ -20,6 +20,11 @@ Leveranserna hamnar i `dist/leveranser/<utgåve-ID>/<form>/`, med `leverans.json
 - `leverans.json` anger utgåvan, granskningsläget, git-commit och kontrollsumman för varje fil.
 - `kontroll.json` har resultatet av kontrollerna.
 
+Det som publiceras får inte visa något om datorn där leveransen byggdes. `release.json` anger därför
+commit och, om repot har en, adressen till `origin` utan användarnamn eller token, men aldrig en lokal
+sökväg. En kontroll i varje form letar efter hemkatalogens och paketmappens sökväg i alla filer som
+publiceras.
+
 `--require-reviewed` bygger bara när alla uppgifter är granskade och godkända av en människa. Annars blir
 leveransen en *testutgåva*, och ämnesskillen säger det i varje svar.
 
@@ -56,7 +61,9 @@ Skillen säger åt Copilot att själv jämföra granskningsdatumen med dagens da
 Kontrollerna gäller Copilots regler:
 
 - namnet: gemener, siffror och bindestreck, högst 64 tecken
-- beskrivningen: högst 1 024 tecken
+- beskrivningen: högst 1 024 tecken. Copilot har inget `when_to_use`, så beskrivningen räknar också upp
+  ämnen och frågor. Blir den för lång kortas den efter ett helt ämne eller ord och slutar med "…". Det ger
+  en notering i kontrollen. Välj då själv orden med `distribution.when_to_use` i manifestet.
 - `SKILL.md` i roten, utan omslutande mapp
 - bara filtyperna `.md` och `.json`
 - ZIP-filen under 50 MB
@@ -126,7 +133,9 @@ Kontrollen startar tjänsten lokalt och kontrollerar:
 - att ett anrop utan token får svaret 401
 - att riktiga MCP-anrop svarar med utgåvans ID
 
-Med `--docker` bygger kontrollen också avbildningen och gör samma kontroller mot containern.
+Med `--docker` bygger kontrollen också avbildningen och gör samma kontroller mot containern. Varje
+Docker-kommando har en tidsgräns: 900 s för bygget och 120 s för att starta containern. Svarar Docker
+inte i tid faller kontrollen, och containern tas bort.
 
 ## Publicering
 

@@ -13,6 +13,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -24,8 +25,8 @@ from typing import Any
 
 from . import __version__
 from .export import DEFAULT_OUT, build_export, write_export
-from .loader import Package
-from .topic_skill import check_text, render, skill_name
+from .loader import Package, parse_frontmatter
+from .topic_skill import check_text, is_shortened, render, skill_name
 
 FORMATS = {"copilot": "Copilot-ZIP", "claude-plugin": "Claude Code-plugin", "remote-mcp": "Fjärr-MCP"}
 DELIVERIES = Path("dist") / "leveranser"
@@ -57,6 +58,11 @@ def default_engine_source() -> str:
     return f"https://github.com/{m.group(1)}/{m.group(2)}/archive/{commit}.tar.gz#subdirectory=engine" if m else ENGINE_SOURCE
 
 
+DOCKER_BUILD_TIMEOUT = 900  # seconds; the first build downloads the base image and the engine
+DOCKER_RUN_TIMEOUT = 120
+DOCKER_STOP_TIMEOUT = 60
+
+
 class DeliveryError(RuntimeError):
     pass
 
@@ -65,17 +71,36 @@ def sha256(path: Path) -> str:
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def public_remote(url: str) -> str | None:
+    """A git remote as it may be published: no user name or token in an http(s) or ssh:// address, and never a
+    local path, which would show the builder's file system."""
+    url = url.strip()
+    m = re.match(r"^(https?|ssh)://(?:[^@/]*@)?(.+)$", url, re.I)
+    if m:
+        return f"{m.group(1)}://{m.group(2)}"
+    if re.match(r"^[\w.-]+@[\w.-]+:(?!//)[^\\]", url) and not re.match(r"^[A-Za-z]:", url):  # git@github.com:org/repo
+        return url
+    return None
+
+
 def _git(root: Path) -> dict[str, Any] | None:
+    """The commit of the release, for leverans.json and release.json. These files are published with the delivery,
+    so they hold no path on the builder's computer."""
+    def git(*a: str) -> str:
+        return subprocess.run(["git", "-C", str(root), *a], capture_output=True, encoding="utf-8", check=True).stdout.strip()
     try:
-        top = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"], capture_output=True,
-                             encoding="utf-8", check=True).stdout.strip()
-        commit = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True,
-                                encoding="utf-8", check=True).stdout.strip()
-        dirty = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--", "."], capture_output=True,
-                               encoding="utf-8", check=True).stdout.strip()
+        commit = git("rev-parse", "HEAD")
+        dirty = git("status", "--porcelain", "--", ".")
     except (OSError, subprocess.CalledProcessError):
         return None
-    return {"commit": commit, "uncommitted_changes": bool(dirty), "repo": top}
+    info: dict[str, Any] = {"commit": commit, "uncommitted_changes": bool(dirty)}
+    try:
+        remote = public_remote(git("remote", "get-url", "origin"))
+    except (OSError, subprocess.CalledProcessError):
+        remote = None
+    if remote:
+        info["remote"] = remote
+    return info
 
 
 def review_summary(export: dict[str, Any]) -> dict[str, Any]:
@@ -292,7 +317,7 @@ def build_plugin(pkg: Package, export: dict[str, Any], export_path: Path, releas
     _json(root / ".claude-plugin" / "marketplace.json", {
         "name": market, "owner": {"name": publisher},
         "plugins": [{"name": name, "source": f"./plugins/{name}", "description": desc, "version": version}]})
-    _write(root / "README.md", PLUGIN_README.format(name=name, market=market, pid=pkg.id, market_path=root,
+    _write(root / "README.md", PLUGIN_README.format(name=name, market=market, pid=pkg.id,
                                                     runner_note=RUNNER_NOTE[("url" if mcp_url else runner)], **release))
     return _record(d, "claude-plugin", release, "marketplace",
                    {"plugin": name, "marketplace": market, "mcp": "remote" if mcp_url else runner})
@@ -353,6 +378,37 @@ def _check_files(d: Path, rec: dict[str, Any], c: Checks) -> None:
           "ändrade eller borttagna: " + ", ".join(changed) + ("; tillagda: " + ", ".join(extra) if extra else "") if changed or extra else "")
 
 
+def _local_paths(d: Path) -> list[str]:
+    """The builder's home directory and the package folder, in the forms they can take in a text or JSON file."""
+    d = d.resolve()
+    roots = [Path.home(), next((p for p in d.parents if (p / "knowledge-package.yaml").exists()), d)]
+    forms = set()
+    for r in roots:
+        for s in (str(r), r.as_posix(), str(r).replace("\\", "\\\\")):
+            if len(s.strip("/\\")) >= 4:  # never a bare root such as / or C:\
+                forms.add(s.casefold())
+    return sorted(forms, key=len, reverse=True)
+
+
+def _published_texts(artifact: Path) -> list[tuple[str, str]]:
+    if artifact.is_file() and artifact.suffix == ".zip":
+        with zipfile.ZipFile(artifact) as z:
+            return [(n, z.read(n).decode("utf-8", "replace")) for n in z.namelist() if not n.endswith("/")]
+    if artifact.is_dir():
+        return [(p.relative_to(artifact).as_posix(), p.read_text(encoding="utf-8", errors="replace"))
+                for p in sorted(artifact.rglob("*")) if p.is_file()]
+    return []
+
+
+def _check_no_local_paths(d: Path, rec: dict[str, Any], c: Checks) -> None:
+    """Nothing that is published may show the builder's user name or folders."""
+    forms = _local_paths(d)
+    hits = sorted({name for name, text in _published_texts(d / rec["artifact"])
+                   if any(f in text.casefold() for f in forms)})
+    c.add("Leveransen innehåller inga sökvägar från datorn där den byggdes", not hits,
+          "sökväg till hemkatalogen eller paketets mapp i: " + ", ".join(hits) if hits else "")
+
+
 def _check_export(raw: bytes, rec: dict[str, Any], c: Checks, where: str) -> dict[str, Any] | None:
     rel = rec["release"]
     c.add(f"{where}: exporten är byte för byte densamma som utgåvans", "sha256:" + hashlib.sha256(raw).hexdigest() == rel["export_sha256"])
@@ -379,6 +435,11 @@ def check_copilot(d: Path, rec: dict[str, Any], c: Checks) -> None:
         skill = z.read("SKILL.md").decode("utf-8")
         problems = check_text(skill, "copilot")
         c.add("SKILL.md följer Copilots regler (name, description, under 20 000 tecken)", not problems, "; ".join(problems))
+        if not problems:
+            meta, _ = parse_frontmatter(skill, "SKILL.md")
+            c.add("Beskrivningen får plats utan att kortas", not is_shortened(meta.get("description") or ""),
+                  "den kortades till 1 024 tecken. Välj själv vad Copilot ska känna igen med "
+                  "distribution.when_to_use i knowledge-package.yaml", warn=True)
         c.add("SKILL.md anger utgåve-ID:t", rec["release"]["release_id"] in skill)
         bad = [n for n in names if not n.endswith("/") and Path(n).suffix.lower() not in COPILOT_TYPES]
         c.add("Bara filtyper som Copilot läser (.md, .json)", not bad, ", ".join(bad))
@@ -516,25 +577,41 @@ def _check_docker(kit: Path, pid: str, rid: str, token: str, c: Checks) -> None:
     if not c.add("Docker finns på datorn", bool(exe), "" if exe else "hoppar över provkörningen i container", warn=not exe):
         return
     tag = f"kp-{pid}:{rid}"
-    b = subprocess.run([exe, "build", "-q", "-t", tag, str(kit)], capture_output=True, encoding="utf-8", timeout=900)
+    try:
+        b = subprocess.run([exe, "build", "-q", "-t", tag, str(kit)], capture_output=True, encoding="utf-8",
+                           timeout=DOCKER_BUILD_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        c.add("Containeravbildningen byggs från Dockerfile", False, f"avbröts efter {DOCKER_BUILD_TIMEOUT} s")
+        return
     if not c.add("Containeravbildningen byggs från Dockerfile", b.returncode == 0, (b.stdout + b.stderr).strip()[-400:]):
         return
     port = _free_port()
-    r = subprocess.run([exe, "run", "-d", "--rm", "-p", f"127.0.0.1:{port}:8000", "-e", f"KP_MCP_TOKEN={token}", tag],
-                       capture_output=True, encoding="utf-8")
-    if not c.add("Containern startar", r.returncode == 0, r.stderr.strip()[-300:]):
-        return
-    cid = r.stdout.strip()
+    # A name of our own, so that the container can be removed even if `docker run` never returns its ID
+    name = f"kp-kontroll-{pid}-{os.urandom(4).hex()}"
     try:
+        try:
+            r = subprocess.run([exe, "run", "-d", "--rm", "--name", name, "-p", f"127.0.0.1:{port}:8000",
+                                "-e", f"KP_MCP_TOKEN={token}", tag],
+                               capture_output=True, encoding="utf-8", timeout=DOCKER_RUN_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            c.add("Containern startar", False, f"docker run svarade inte inom {DOCKER_RUN_TIMEOUT} s. Startar Docker "
+                  "andra containrar på datorn?")
+            return
+        if not c.add("Containern startar", r.returncode == 0, r.stderr.strip()[-300:]):
+            return
         _probe_http(f"http://127.0.0.1:{port}", pid, token, rid, c, "I container")
     finally:
-        subprocess.run([exe, "stop", cid], capture_output=True)
+        try:
+            subprocess.run([exe, "rm", "-f", name], capture_output=True, timeout=DOCKER_STOP_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            c.add("Containern tas bort efter kontrollen", False, f"ta bort den själv: docker rm -f {name}", warn=True)
 
 
 def check_delivery(d: Path, run: bool = True, docker: bool = False) -> dict[str, Any]:
     rec = _load_record(d)
     c = Checks()
     _check_files(d, rec, c)
+    _check_no_local_paths(d, rec, c)
     if rec["format"] == "copilot":
         check_copilot(d, rec, c)
     elif rec["format"] == "claude-plugin":
@@ -647,12 +724,13 @@ Den här mappen är en pluginkatalog (marketplace) med pluginet `{name}`. Plugin
 
 ## Prova lokalt
 
+Kör kommandona i mappen som innehåller `marketplace/`, eller ange den fullständiga sökvägen till
+`marketplace/` i stället för `./marketplace`:
+
 ```sh
-claude plugin marketplace add "{market_path}"
+claude plugin marketplace add ./marketplace
 claude plugin install {name}@{market}
 ```
-
-`{market_path}` är mappen där den här filen ligger.
 
 Starta en ny Claude Code-session och fråga något i ämnet, eller kör `/{name}:{name}`.
 

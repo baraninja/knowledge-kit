@@ -78,7 +78,27 @@ def description(manifest: dict[str, Any], target: str) -> str:
         f"kunskapspaketet {manifest['id']} och hänvisar vidare när underlaget inte räcker.")
     if target == "copilot":  # Copilot has no when_to_use: the description alone decides when the skill is used
         text = f"{text} Använd vid frågor om: {when_to_use(manifest)}"
-    return text[:MAX_DESCRIPTION]
+    return shorten(text, MAX_DESCRIPTION)
+
+
+SHORTENED = "…"
+
+
+def shorten(text: str, limit: int) -> str:
+    """The text, or as much of it as fits in limit characters, cut after a whole item of a "; " list or else
+    after a whole word, and ended with "…" so that it shows that something was left out."""
+    if len(text) <= limit:
+        return text
+    room = limit - len(SHORTENED)
+    for sep in ("; ", " "):
+        i = text[:room + len(sep)].rfind(sep)  # a separator right after the room still ends a whole item
+        if i > limit // 2:
+            return text[:i].rstrip(" ;,:") + SHORTENED
+    return text[:room] + SHORTENED
+
+
+def is_shortened(description: str) -> bool:
+    return description.endswith(SHORTENED)
 
 
 def when_to_use(manifest: dict[str, Any]) -> str:

@@ -133,6 +133,97 @@ def test_plugin_with_remote_mcp_points_at_the_service(pkg_dir):
                                                           "headers": {"Authorization": "Bearer ${KP_MCP_TOKEN}"}}
 
 
+def test_public_remote_has_no_credentials_and_no_local_path():
+    from kpkit.distribute import public_remote
+    assert public_remote("https://user:ghp_secret@github.com/org/repo.git") == "https://github.com/org/repo.git"
+    assert public_remote("https://github.com/org/repo") == "https://github.com/org/repo"
+    assert public_remote("ssh://git@example.org:22/org/repo.git") == "ssh://example.org:22/org/repo.git"
+    assert public_remote("git@github.com:org/repo.git") == "git@github.com:org/repo.git"
+    for local in ("C:/Users/anna/repo", "C:\\Users\\anna\\repo", "/home/anna/repo", "../repo", "file:///home/anna/repo"):
+        assert public_remote(local) is None, local
+
+
+def git_repo(p: Path, remote: str) -> None:
+    import subprocess
+    def git(*a: str) -> None:
+        subprocess.run(["git", "-C", str(p), "-c", "user.name=t", "-c", "user.email=t@example.org",
+                        "-c", "commit.gpgsign=false", *a], check=True, capture_output=True)
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-q", "-m", "x")
+    git("remote", "add", "origin", remote)
+
+
+def test_release_json_names_the_commit_but_no_local_path(pkg_dir):
+    git_repo(pkg_dir, "https://kp:token123@github.com/org/paket.git")
+    assert main(["package", "claude-plugin", "-C", str(pkg_dir), "--today", TODAY, "--no-run"]) == 0
+    d = delivery(pkg_dir, "claude-plugin")
+    rel = json.loads((d / "marketplace" / "plugins" / "allmanna-helgdagar" / "data" / "release.json").read_text(encoding="utf-8"))
+    assert set(rel["git"]) == {"commit", "uncommitted_changes", "remote"}
+    assert rel["git"]["remote"] == "https://github.com/org/paket.git"
+    readme = (d / "marketplace" / "README.md").read_text(encoding="utf-8")
+    assert "claude plugin marketplace add ./marketplace" in readme
+    for text in (json.dumps(rel), readme):
+        assert str(pkg_dir) not in text and pkg_dir.as_posix() not in text
+    res = json.loads((d / "kontroll.json").read_text(encoding="utf-8"))
+    (paths,) = [c for c in res["checks"] if c["check"].startswith("Leveransen innehåller inga sökvägar")]
+    assert paths["ok"]
+
+
+def test_a_local_path_in_a_delivery_fails_its_check(pkg_dir):
+    for fmt in ("copilot", "claude-plugin"):
+        assert main(["package", fmt, "-C", str(pkg_dir), "--today", TODAY, "--no-run"]) == 0
+    plugin = delivery(pkg_dir, "claude-plugin")
+    (plugin / "marketplace" / "anteckning.md").write_text(f"Byggd i {pkg_dir}\n", encoding="utf-8")
+    copilot = delivery(pkg_dir, "copilot")
+    zpath = next(copilot.glob("*.zip"))
+    with zipfile.ZipFile(zpath, "a") as z:
+        z.writestr("references/anteckning.md", f"Byggd i {Path.home().as_posix()}/kp".encode())
+    for d, name in ((plugin, "anteckning.md"), (copilot, "references/anteckning.md")):
+        res = check_delivery(d, run=False)
+        (paths,) = [c for c in res["checks"] if c["check"].startswith("Leveransen innehåller inga sökvägar")]
+        assert not paths["ok"] and name in paths["detail"]
+
+
+def test_a_docker_that_does_not_start_containers_fails_the_check_in_time(tmp_path, monkeypatch):
+    import subprocess
+
+    from kpkit import distribute
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append((cmd[1], kw.get("timeout")))
+        if cmd[1] == "run":
+            raise subprocess.TimeoutExpired(cmd, kw["timeout"])
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(distribute.shutil, "which", lambda exe: "docker")
+    monkeypatch.setattr(distribute.subprocess, "run", fake_run)
+    c = distribute.Checks()
+    distribute._check_docker(tmp_path, "paket", "abc123", "token", c)
+    by_name = {i["check"]: i for i in c.items}
+    assert not by_name["Containern startar"]["ok"] and "svarade inte inom" in by_name["Containern startar"]["detail"]
+    assert [name for name, _ in calls] == ["build", "run", "rm"]  # the container is removed although run never returned
+    assert all(t for _, t in calls)  # every docker command has a time limit
+
+
+def test_a_long_copilot_description_is_cut_between_items(pkg_dir):
+    from kpkit.loader import parse_frontmatter
+    m = pkg_dir / "knowledge-package.yaml"
+    data = yaml.safe_load(m.read_text(encoding="utf-8"))
+    data["coverage"]["questions"] = [{"id": f"q{i}", "text": f"Vilka regler gäller för helgdag nummer {i} och dess afton" + " lång" * 30 + "?"}
+                                     for i in range(5)]
+    m.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    assert main(["package", "copilot", "-C", str(pkg_dir), "--today", TODAY]) == 0
+    d = delivery(pkg_dir, "copilot")
+    with zipfile.ZipFile(next(d.glob("*.zip"))) as z:
+        desc = parse_frontmatter(z.read("SKILL.md").decode("utf-8"), "SKILL.md")[0]["description"]
+    assert len(desc) <= 1024 and desc.endswith("lång…")  # a whole word, then the mark
+    res = json.loads((d / "kontroll.json").read_text(encoding="utf-8"))
+    (short,) = [c for c in res["checks"] if c["check"] == "Beskrivningen får plats utan att kortas"]
+    assert not short["ok"] and short["level"] == "warning" and "distribution.when_to_use" in short["detail"]
+
+
 mcp = pytest.importorskip("mcp")
 
 
