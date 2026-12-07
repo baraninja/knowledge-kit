@@ -16,8 +16,8 @@ import re
 from typing import Any
 
 TARGETS = ("package", "plugin", "copilot", "remote")
-# Microsoft 365 Copilot: 1–64 lowercase letters, digits and single hyphens; description 1–1024 characters;
-# instructions under 20 000 characters. Claude Code accepts the same.
+# Microsoft 365 Copilot: 1–64 lowercase letters, digits and single hyphens; description at most 1024, counted
+# here in UTF-8 bytes (see size); instructions under 20 000 characters. Claude Code accepts the same.
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 MAX_DESCRIPTION = 1024
 MAX_SKILL_CHARS = 20000
@@ -67,27 +67,78 @@ def _out_of_scope(manifest: dict[str, Any]) -> list[str]:
     return [x for x in lines if x]
 
 
-def description(manifest: dict[str, Any], target: str) -> str:
+def full_description(manifest: dict[str, Any], target: str) -> str:
+    """The skill's description before it is fitted to the limit. The default is short on purpose: the title, what
+    the skill does and, for Copilot, which has no when_to_use, the words that should make it choose the skill.
+    distribution.description and distribution.when_to_use in the manifest replace the defaults."""
     dist = manifest.get("distribution") or {}
-    def lower_first(a: str) -> str:  # "Den som …" reads as "den som …" after "för"; keep acronyms such as "HR"
-        a = a.strip().rstrip(".")
-        return a[0].lower() + a[1:] if len(a) > 1 and a[1].islower() else a
-    audience = ", ".join(lower_first(a) for a in manifest.get("audience") or [])
     text = dist.get("description") or (
-        f"{manifest['title']}. Källbelagd vägledning för {audience}. Svarar med uppgifts-ID och källor ur "
-        f"kunskapspaketet {manifest['id']} och hänvisar vidare när underlaget inte räcker.")
+        f"{manifest['title']}. Källbelagd vägledning ur kunskapspaketet {manifest['id']}: svarar med uppgifts-ID "
+        f"och källor och hänvisar vidare när underlaget inte räcker.")
     if target == "copilot":  # Copilot has no when_to_use: the description alone decides when the skill is used
         text = f"{text} Använd vid frågor om: {when_to_use(manifest)}"
-    return text[:MAX_DESCRIPTION]
+    return text
+
+
+def description(manifest: dict[str, Any], target: str) -> str:
+    return shorten(full_description(manifest, target), MAX_DESCRIPTION)
+
+
+def description_was_shortened(manifest: dict[str, Any], target: str) -> bool:
+    """True when kp had to cut the description to fit the limit."""
+    return size(full_description(manifest, target)) > MAX_DESCRIPTION
+
+
+SHORTENED = "…"
+
+
+def size(text: str) -> int:
+    """Length in UTF-8 bytes. Copilot's limit may be counted in bytes, and å, ä and ö take two bytes each, so a
+    text that fits in characters can still be too long. Bytes are the safe measure in either case."""
+    return len(text.encode("utf-8"))
+
+
+def shorten(text: str, limit: int) -> str:
+    """The text, or as much of it as fits in limit UTF-8 bytes, cut after a whole item of a "; " or ", " list or
+    else after a whole word, and ended with "…" so that it shows that something was left out."""
+    if size(text) <= limit:
+        return text
+    room, n = limit - size(SHORTENED), 0  # n: the number of characters that fit in room bytes
+    for ch in text:
+        room -= size(ch)
+        if room < 0:
+            break
+        n += 1
+    for sep in ("; ", ", ", " "):
+        i = text[:n + len(sep)].rfind(sep)  # a separator right after the room still ends a whole item
+        if i > n // 2:
+            return text[:i].rstrip(" ;,:") + SHORTENED
+    return text[:n] + SHORTENED
+
+
+def is_shortened(description: str) -> bool:
+    return description.endswith(SHORTENED)
+
 
 
 def when_to_use(manifest: dict[str, Any]) -> str:
+    """The default list of what the skill is for: the topics' names and the words in search_aliases, or the title
+    if the package has neither (the description already starts with the title). Short words, not whole
+    questions, so that the list fits in Copilot's description."""
     dist = manifest.get("distribution") or {}
     if dist.get("when_to_use"):
         return dist["when_to_use"]
-    words = [manifest["title"], *(t if isinstance(t, str) else t.get("label") or t.get("id", "") for t in manifest.get("topics") or [])]
-    words += [q.rstrip("?") for q in _questions(manifest)[:5]]
-    return "; ".join(w for w in words if w)
+    words = [t if isinstance(t, str) else t.get("label") or t.get("id", "") for t in manifest.get("topics") or []]
+    words += [w for group in manifest.get("search_aliases") or [] for w in group if isinstance(w, str)]
+    if not any(w.strip() for w in words):
+        words = [manifest["title"]]
+    seen: set[str] = set()
+    out = []
+    for w in (w.strip() for w in words):
+        if w and w.casefold() not in seen:
+            seen.add(w.casefold())
+            out.append(w)
+    return ", ".join(out)
 
 
 def _find_section(target: str, pid: str) -> str:
@@ -229,8 +280,8 @@ def check_text(text: str, target: str) -> list[str]:
     name, desc = meta.get("name") or "", meta.get("description") or ""
     if not NAME_RE.fullmatch(name) or len(name) > 64:
         errors.append(f"SKILL.md: name {name!r} ska vara 1–64 gemener, siffror och enkla bindestreck")
-    if not 1 <= len(desc) <= MAX_DESCRIPTION:
-        errors.append(f"SKILL.md: description har {len(desc)} tecken (1–{MAX_DESCRIPTION})")
+    if not desc or size(desc) > MAX_DESCRIPTION:
+        errors.append(f"SKILL.md: description har {size(desc)} byte i UTF-8 (1–{MAX_DESCRIPTION})")
     if target == "copilot" and len(text) >= MAX_SKILL_CHARS:
         errors.append(f"SKILL.md: {len(text)} tecken, Copilot kräver under {MAX_SKILL_CHARS}")
     if "{{" in text:

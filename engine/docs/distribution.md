@@ -20,6 +20,11 @@ Leveranserna hamnar i `dist/leveranser/<utgåve-ID>/<form>/`, med `leverans.json
 - `leverans.json` anger utgåvan, granskningsläget, git-commit och kontrollsumman för varje fil.
 - `kontroll.json` har resultatet av kontrollerna.
 
+Det som publiceras får inte visa något om datorn där leveransen byggdes. `release.json` anger därför
+commit och, om repot har en, adressen till `origin` utan användarnamn eller token, men aldrig en lokal
+sökväg. En kontroll i varje form letar efter hemkatalogens och paketmappens sökväg i alla filer som
+publiceras.
+
 `--require-reviewed` bygger bara när alla uppgifter är granskade och godkända av en människa. Annars blir
 leveransen en *testutgåva*, och ämnesskillen säger det i varje svar.
 
@@ -56,12 +61,32 @@ Skillen säger åt Copilot att själv jämföra granskningsdatumen med dagens da
 Kontrollerna gäller Copilots regler:
 
 - namnet: gemener, siffror och bindestreck, högst 64 tecken
-- beskrivningen: högst 1 024 tecken
+- beskrivningen: högst 1 024 byte i UTF-8. Det är okänt om Copilot räknar tecken eller byte. Å, ä och ö
+  tar två byte var, så byte är det säkra måttet.
 - `SKILL.md` i roten, utan omslutande mapp
 - bara filtyperna `.md` och `.json`
 - ZIP-filen under 50 MB
 
 Dessutom kontrolleras att varje uppgift i exporten finns i `kunskap.md`.
+
+**Beskrivningen.** Copilot har inget `when_to_use`. Den väljer skillen bara utifrån beskrivningen, som
+därför räknar upp vad skillen används till. Standardtexten innehåller:
+
+- titeln
+- en mening om vad skillen gör
+- *Använd vid frågor om:* följt av ämnenas namn och orden i `search_aliases`
+
+Hela frågor och målgruppen tas inte med, så att texten håller sig kort.
+
+Blir den ändå för lång kortas den efter ett helt ord och slutar med "…". **Då faller kontrollen**, och
+leveransen godkänns inte. Copilot ska inte välja skillen utifrån en text som har kapats på måfå. Skriv i
+stället en kort `distribution.description` och `distribution.when_to_use` i manifestet:
+
+```yaml
+distribution:
+  description: "Källbelagd vägledning för chefer och HR i kommunal äldreomsorg om förebyggande omställning."
+  when_to_use: "KOM-KR, Omställningsfonden, förebyggande insatser, studieledighet, validering, Äldreomsorgslyftet"
+```
 
 Filen laddas upp i Copilot Chat under *Agenter > Fler agenter > Lägg till > Ladda upp skill*, eller i
 Agent Builder under *Konfigurera > Skills*. Det kräver en Microsoft 365 Copilot-licens.
@@ -126,7 +151,9 @@ Kontrollen startar tjänsten lokalt och kontrollerar:
 - att ett anrop utan token får svaret 401
 - att riktiga MCP-anrop svarar med utgåvans ID
 
-Med `--docker` bygger kontrollen också avbildningen och gör samma kontroller mot containern.
+Med `--docker` bygger kontrollen också avbildningen och gör samma kontroller mot containern. Varje
+Docker-kommando har en tidsgräns: 900 s för bygget och 120 s för att starta containern. Svarar Docker
+inte i tid faller kontrollen, och containern tas bort.
 
 ## Publicering
 
