@@ -109,7 +109,7 @@ def _log(root: Path, source_id: str, origin: str, kind: str, text: str) -> None:
     log[source_id] = {"from": origin, "content_type": kind, "content_hash": content_hash(text),
                       "fetched_on": dt.date.today().isoformat(), "kp_version": __version__}
     (root / LOG).parent.mkdir(parents=True, exist_ok=True)
-    (root / LOG).write_text(json.dumps(log, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    (root / LOG).write_text(json.dumps(log, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
 
 
 def read_file(path: Path) -> tuple[str, str]:

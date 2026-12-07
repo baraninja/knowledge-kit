@@ -153,7 +153,7 @@ def record_hashes(root, report: dict[str, Any]) -> list[str]:
                 added.append(sid)
                 break
     if added:
-        path.write_text("".join(lines), encoding="utf-8")
+        path.write_text("".join(lines), encoding="utf-8", newline="\n")
     return added
 
 

@@ -93,7 +93,7 @@ def merge_config(config_path: Path, name: str, entry: dict[str, Any], write: boo
     if state in ("added", "updated"):
         servers[name] = entry
         if write:
-            config_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            config_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     return {"state": state, "path": str(config_path), "name": name, "entry": entry, "current": current, "written": write and state in ("added", "updated")}
 
 

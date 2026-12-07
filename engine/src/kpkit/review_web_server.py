@@ -115,5 +115,5 @@ def write_site(export: Path, out: Path) -> Path:
     for f in APP_FILES:
         shutil.copyfile(app_dir() / f, out / f)
     shutil.copyfile(export, out / "export.json")
-    (out / "robots.txt").write_text("User-agent: *\nDisallow: /\n", encoding="utf-8")
+    (out / "robots.txt").write_text("User-agent: *\nDisallow: /\n", encoding="utf-8", newline="\n")
     return out

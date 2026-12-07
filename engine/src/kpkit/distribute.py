@@ -598,7 +598,7 @@ def record_publication(root: Path, d: Path, where: str, by: str | None, today: d
     f = root / PUBLICATIONS
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text("# Publicerade leveranser, en post per publicering (kp record-publication).\n"
-                 + yaml.safe_dump(entries, allow_unicode=True, sort_keys=False), encoding="utf-8")
+                 + yaml.safe_dump(entries, allow_unicode=True, sort_keys=False), encoding="utf-8", newline="\n")
     return {"state": "added", "entry": entry, "file": str(f)}
 
 

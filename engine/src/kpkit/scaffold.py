@@ -41,7 +41,7 @@ def write_config(key: str, value: str) -> dict[str, Any]:
     cfg = read_config()
     cfg[key] = value
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
-    CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     return cfg
 
 
@@ -149,7 +149,7 @@ def new_package(target: Path, template: Path, ref: str | None = None, fields: di
                 id_match = re.search(r"^id:\s*(\S+)", manifest_text, re.M)
                 values = {"id": fields.get("id") or (id_match.group(1) if id_match else target.name),
                           "title": fields.get("title") or target.name}
-                readme.write_text(_render_readme((src / PACKAGE_README).read_text(encoding="utf-8"), values), encoding="utf-8")
+                readme.write_text(_render_readme((src / PACKAGE_README).read_text(encoding="utf-8", newline="\n"), values), encoding="utf-8", newline="\n")
                 copied.append("README.md")
             else:
                 kept.append("README.md")
@@ -162,7 +162,7 @@ def new_package(target: Path, template: Path, ref: str | None = None, fields: di
     if "template_source:" not in text:
         text = text.rstrip("\n") + "\ntemplate_source:\n" + "".join(
             f"  {k}: {json.dumps(v, ensure_ascii=False)}\n" for k, v in source.items() if v)
-    manifest.write_text(text, encoding="utf-8")
+    manifest.write_text(text, encoding="utf-8", newline="\n")
     res = {"state": "created", "target": str(target), "template_version": version, "template_source": source,
            "copied": copied, "kept": kept}
     if newer:
@@ -183,7 +183,7 @@ def ensure_readme_section(root: Path, name: str, body: str) -> str:
     text = readme.read_text(encoding="utf-8") if readme.exists() else ""
     if f"<!-- kp:{name} -->" in text:
         return "unchanged"
-    readme.write_text(text.rstrip("\n") + ("\n\n" if text else "") + _section(name, body), encoding="utf-8")
+    readme.write_text(text.rstrip("\n") + ("\n\n" if text else "") + _section(name, body), encoding="utf-8", newline="\n")
     return "added"
 
 
@@ -192,7 +192,7 @@ def ensure_gitignore(root: Path, line: str) -> str:
     lines = gi.read_text(encoding="utf-8").splitlines() if gi.exists() else []
     if line in lines:
         return "unchanged"
-    gi.write_text("\n".join([*lines, line]) + "\n", encoding="utf-8")
+    gi.write_text("\n".join([*lines, line]) + "\n", encoding="utf-8", newline="\n")
     return "added"
 
 

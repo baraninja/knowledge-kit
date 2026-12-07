@@ -127,5 +127,5 @@ def build_export(pkg: Package, today: dt.date, built_at: str | None = None) -> d
 def write_export(export: dict[str, Any], out: Path) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(out.suffix + ".tmp")
-    tmp.write_text(json.dumps(export, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    tmp.write_text(json.dumps(export, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
     tmp.replace(out)  # readers (the MCP server) never see a half-written file
