@@ -62,7 +62,7 @@ def progress(pkg: Package, today: dt.date) -> dict[str, Any]:
     except Exception:  # noqa: BLE001 - no template configured, or an unreadable version: say nothing
         pass
     steps.append(_step("skapat", "Paketet är skapat och beskrivet", TODO if placeholder else DONE,
-                       (f"mallversion {m.get('template_version')}" + (f" (mallen finns i version {newer_template}: jämför CLAUDE.md och FORMAT.md med mallens)" if newer_template else ""))
+                       (f"mallversion {m.get('template_version')}" + (f" (mallen finns i version {newer_template}: kp upgrade-template)" if newer_template else ""))
                        if not placeholder else "manifestet har mallens platshållare",
                        "Beskriv ämne, målgrupp, avgränsning och källor", f"/create-knowledge-package {arg} ämne=… målgrupp=… avgränsning=… källor=…"))
 
