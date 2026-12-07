@@ -265,6 +265,27 @@ def test_gitignore_merge_replaces_dropped_lines_in_place(mine, expected):
     assert merge_lines(expected, NEW_IGNORE, NEW_IGNORE) == ([], [])          # nothing more on the next upgrade
 
 
+# Template 0.4.0 → 0.4.1: the comment's first line is unchanged, the second changed and a third was added
+OLD_3 = "dist/\n# Textkopior, checkas\n# inte in. Undantag som !snapshots/sfs-*.txt.\n/snapshots/\n"
+NEW_3 = ("dist/\n# Textkopior, checkas\n# inte in. Undantag som !/snapshots/sfs-*.txt.\n"
+         "# Skriv /snapshots/* och inte /snapshots/.\n/snapshots/*\n")
+
+
+def test_gitignore_merge_adds_no_comment_without_its_rule():
+    from kpkit.upgrade import merge_lines, merged_text
+    # the pilot package: its own comment and /snapshots/* already, so nothing to add, not half a comment
+    mine = "dist/\n# Egen kommentar.\n/snapshots/*\n!/snapshots/sfs-*.txt\n"
+    assert merge_lines(mine, OLD_3, NEW_3) == ([], [])
+    # made from 0.4.0: the whole new comment comes with the new rule, in place, above the package's exception
+    mine = OLD_3 + "!/snapshots/sfs-*.txt\n"
+    added, removed = merge_lines(mine, OLD_3, NEW_3)
+    assert merged_text(mine, added, removed) == NEW_3 + "!/snapshots/sfs-*.txt\n"
+    # a new comment with no new rule under it is not added on its own
+    assert merge_lines("dist/\n", "dist/\n", "# Ny förklaring.\ndist/\n") == ([], [])
+    # without the old version: a missing rule comes with its comment, a lone comment does not
+    assert merge_lines("dist/\n", None, "# Om dist.\ndist/\n# Om x.\nx/\n# Ensam.\n")[0] == ["# Om x.", "x/"]
+
+
 def test_gitignore_merge_without_old_version_only_adds():
     from kpkit.upgrade import merge_lines
     assert merge_lines("dist/\n/snapshots/\n", None, NEW_IGNORE)[1] == []
