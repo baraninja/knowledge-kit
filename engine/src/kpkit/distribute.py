@@ -39,6 +39,24 @@ LOCATOR = {"section": "avsnitt", "provision": "bestämmelse", "table": "tabell",
            "page": "sida", "paragraph": "stycke", "figure": "figur", "other": ""}
 
 
+def default_engine_source() -> str:
+    """Where a recipient gets the engine that built the delivery. kp installed from a git checkout of a
+    GitHub repo (install.sh) gives that exact commit, if it is on GitHub; otherwise the release tag."""
+    here = Path(__file__).resolve().parent
+    try:
+        def git(*a: str) -> str:
+            return subprocess.run(["git", "-C", str(here), *a], capture_output=True, encoding="utf-8", check=True).stdout.strip()
+        remote = git("config", "--get", "remote.origin.url")
+        commit = git("rev-parse", "HEAD")
+        if git("status", "--porcelain", "--", ".") or not git("branch", "-r", "--contains", commit):
+            return ENGINE_SOURCE  # local changes or a commit that is not pushed: a recipient could not get it
+    except (OSError, subprocess.CalledProcessError):
+        return ENGINE_SOURCE
+    import re as _re
+    m = _re.match(r"^(?:https://github\.com/|git@github\.com:)([^/]+)/([^/]+?)(?:\.git)?$", remote)
+    return f"https://github.com/{m.group(1)}/{m.group(2)}/archive/{commit}.tar.gz#subdirectory=engine" if m else ENGINE_SOURCE
+
+
 class DeliveryError(RuntimeError):
     pass
 
@@ -235,7 +253,7 @@ def plugin_mcp_entry(pid: str, runner: str, engine_source: str | None, mcp_url: 
     export = "${CLAUDE_PLUGIN_ROOT}/data/knowledge-export.json"
     if runner == "kp":
         return {"command": "kp", "args": ["mcp", "--export", export]}
-    return {"command": "uvx", "args": ["--from", f"knowledge-kit-engine[mcp] @ {engine_source or ENGINE_SOURCE}",
+    return {"command": "uvx", "args": ["--from", f"knowledge-kit-engine[mcp] @ {engine_source or default_engine_source()}",
                                        "kp", "mcp", "--export", export]}
 
 
@@ -282,7 +300,7 @@ def build_remote(pkg: Package, export: dict[str, Any], export_path: Path, releas
     (kit / "data" / pkg.id).mkdir(parents=True)
     shutil.copyfile(export_path, kit / "data" / pkg.id / "knowledge-export.json")
     _json(kit / "release.json", release)
-    src = engine_source or ENGINE_SOURCE
+    src = engine_source or default_engine_source()
     _write(kit / "Dockerfile", DOCKERFILE.format(engine_source=src, **release))
     _write(kit / "compose.yaml", COMPOSE.format(name=name, **release))
     _write(kit / ".dockerignore", "connect/\nREADME.md\n")
