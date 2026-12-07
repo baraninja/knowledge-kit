@@ -155,8 +155,8 @@ def progress(pkg: Package, today: dt.date) -> dict[str, Any]:
         p = pending[0]
         steps.append(_step("granskning", "En sakkunnig har granskat uppgifterna", PARTLY,
                            detail + f"; {p['file']} har {p['new']} granskningar som inte är införda",
-                           "För in granskningen (torrkör först) och bygg en ny utgåva",
-                           f"kp review import {root / p['file']} -C {arg} && kp review import {root / p['file']} -C {arg} --apply && kp build -C {arg}"))
+                           "För in granskningen: torrkör först, kör sedan samma kommando med --apply och bygg en ny utgåva",
+                           f"kp review import {p['file']} -C {arg}"))
     elif nf and approved == nf:
         steps.append(_step("granskning", "En sakkunnig har granskat uppgifterna", DONE, detail))
     elif wrong or unclear or rereview:
