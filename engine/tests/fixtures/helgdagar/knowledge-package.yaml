@@ -6,7 +6,7 @@ audience:
 language: sv
 timezone: Europe/Stockholm
 schema_version: "1.0"
-template_version: "0.4.0"
+template_version: "0.4.1"
 engine: ">=0.1.6,<0.2"
 coverage:
   questions:

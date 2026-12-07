@@ -241,3 +241,30 @@ def test_manifest_lines_keep_backslashes():
     text = _set_source("id: x\ntemplate_source:\n  ref: \"v1\"\n", {"path": path, "ref": "v2"})
     assert yaml.safe_load(text)["template_source"] == {"path": path, "ref": "v2"}
     assert yaml.safe_load(_set_line("title: a\n", "title", "D:\\x\\y"))["title"] == "D:\\x\\y"
+
+
+OLD_IGNORE = ("dist/\n# Textkopior. Lägg till undantag som !snapshots/sfs-*.txt för dem.\n/snapshots/\n")
+NEW_IGNORE = ("dist/\n# Textkopior. Lägg till undantag som !/snapshots/sfs-*.txt för dem.\n"
+              "# Skriv /snapshots/* och inte /snapshots/.\n/snapshots/*\n")
+
+
+@pytest.mark.parametrize("mine,expected", [
+    # made from the old version, with an exception of its own: the new line goes before the exception
+    (OLD_IGNORE + "!/snapshots/sfs-*.txt\n", NEW_IGNORE + "!/snapshots/sfs-*.txt\n"),
+    # the pilot package: its own /snapshots/* and exceptions, and the old line appended by the last upgrade
+    ("dist/\n/snapshots/*\n!/snapshots/sfs-*.txt\n# Textkopior. Lägg till undantag som !snapshots/sfs-*.txt för dem.\n/snapshots/\n",
+     "dist/\n/snapshots/*\n!/snapshots/sfs-*.txt\n# Textkopior. Lägg till undantag som !/snapshots/sfs-*.txt för dem.\n"
+     "# Skriv /snapshots/* och inte /snapshots/.\n"),
+    # the package removed a line the template still has unchanged (dist/): it is not brought back
+    (OLD_IGNORE.replace("dist/\n", "") + "egen/\n", NEW_IGNORE.replace("dist/\n", "") + "egen/\n"),
+])
+def test_gitignore_merge_replaces_dropped_lines_in_place(mine, expected):
+    from kpkit.upgrade import merge_lines, merged_text
+    added, removed = merge_lines(mine, OLD_IGNORE, NEW_IGNORE)
+    assert merged_text(mine, added, removed) == expected
+    assert merge_lines(expected, NEW_IGNORE, NEW_IGNORE) == ([], [])          # nothing more on the next upgrade
+
+
+def test_gitignore_merge_without_old_version_only_adds():
+    from kpkit.upgrade import merge_lines
+    assert merge_lines("dist/\n/snapshots/\n", None, NEW_IGNORE)[1] == []
