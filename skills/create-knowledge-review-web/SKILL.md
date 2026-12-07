@@ -34,7 +34,7 @@ Beskrivningen finns i `engine/docs/review-web.md` i knowledge-kit. Publik vägle
    ```sh
    kp review-web -C P --check
    ```
-   Kommandot startar webben en kort stund på en ledig port, hämtar sidan och `export.json`, jämför
+   Kommandot tar några sekunder och avslutas av sig självt. Det startar webben på en ledig port, hämtar sidan och `export.json`, jämför
    utgåve-ID:t med exporten och stänger sedan. Resultatet ska vara `"ok": true`.
 
 4. **Starta webben för användaren**, men bara om användaren har bett om att få granska nu, och bara i

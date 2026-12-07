@@ -76,7 +76,7 @@ def progress(pkg: Package, today: dt.date) -> dict[str, Any]:
         steps.append(_step("fragor", "Frågorna är kopplade till svaren", PARTLY,
                            "; ".join(x for x in ("okopplade: " + ", ".join(unlinked) if unlinked else "",
                                                  "obesvarade: " + ", ".join(unanswered) if unanswered else "") if x),
-                           "Koppla frågorna i coverage.questions med answered_by och open", f"kp status -C {arg}"))
+                           "Koppla frågorna i coverage.questions med answered_by och open", f"/create-knowledge-package {arg}"))
     else:
         steps.append(_step("fragor", "Frågorna är kopplade till svaren", DONE, f"{len(qs)} frågor"))
 
@@ -91,15 +91,20 @@ def progress(pkg: Package, today: dt.date) -> dict[str, Any]:
         elif bad:
             steps.append(_step("citat", "Citaten är kontrollerade mot källtexterna", TODO,
                                f"{n.get('not_found', 0)} citat hittades inte, {len(vq['changed_sources'])} källor har ändrats",
-                               "Rätta citaten mot källan", f"kp verify-quotes -C {arg}"))
+                               "Rätta citaten mot källan", f"/create-knowledge-package {arg}"))
         elif missing:
             steps.append(_step("citat", "Citaten är kontrollerade mot källtexterna", PARTLY,
                                f"{n.get('found', 0)} citat hittade; utan textkopia: {', '.join(missing)}",
-                               "Spara källtexterna i snapshots/ och kör kontrollen", f"kp verify-quotes -C {arg}"))
+                               "Hämta källtexterna med kp snapshot och kör kontrollen", f"/create-knowledge-package {arg}"))
+        elif vq.get("not_fetched"):
+            steps.append(_step("citat", "Citaten är kontrollerade mot källtexterna", PARTLY,
+                               f"{n.get('found', 0)} citat hittade, men textkopiorna för {', '.join(vq['not_fetched'])} är inte hämtade med kp snapshot",
+                               "Hämta källornas egen text och kontrollera citaten igen (kp snapshot <käll-id> --force)",
+                               f"/create-knowledge-package {arg}"))
         elif no_hash:
             steps.append(_step("citat", "Citaten är kontrollerade mot källtexterna", PARTLY,
                                f"{n.get('found', 0)} citat hittade; content_hash saknas för {', '.join(no_hash)}",
-                               "Kör kontrollen och lägg in content_hash i sources.yaml", f"kp verify-quotes -C {arg}"))
+                               "För in content_hash i sources.yaml", f"kp verify-quotes -C {arg} --record-hashes"))
         else:
             steps.append(_step("citat", "Citaten är kontrollerade mot källtexterna", DONE, f"{n.get('found', 0)} citat hittade"))
     except ValueError as exc:
@@ -128,13 +133,13 @@ def progress(pkg: Package, today: dt.date) -> dict[str, Any]:
                            f"exporten är inaktuell (byggd {built_id}, paketet är nu {current})" if built_id else "ingen export ännu",
                            "Bygg exporten", f"kp build -C {arg}"))
 
+    has_web = "<!-- kp:review-web -->" in readme_text
+    steps.append(_step("granskningswebb", "Granskningswebben är kopplad", DONE if has_web else TODO, "",
+                       "Koppla granskningswebben så att en sakkunnig kan granska", f"/create-knowledge-review-web {arg}"))
     mcp = root / ".mcp.json"
     has_mcp = mcp.exists() and f"kp-{pkg.id}" in (json.loads(mcp.read_text(encoding="utf-8") or "{}").get("mcpServers") or {})
     steps.append(_step("mcp", "MCP-servern är kopplad och provkörd", DONE if has_mcp else TODO,
                        f".mcp.json har kp-{pkg.id}" if has_mcp else "", "Koppla MCP-servern", f"/create-knowledge-mcp {arg}"))
-    has_web = "<!-- kp:review-web -->" in readme_text
-    steps.append(_step("granskningswebb", "Granskningswebben är kopplad", DONE if has_web else TODO, "",
-                       "Koppla granskningswebben så att en sakkunnig kan granska", f"/create-knowledge-review-web {arg}"))
 
     sources = pkg.source_index()
     records = [r.data for r in pkg.reviews]

@@ -115,7 +115,8 @@ async def _probe(session, fact_id: str | None, query: str) -> dict[str, Any]:
                            "status": fact["verification"]["status"]}
         if fact["citations"]:
             src = (await session.call_tool("get_source", {"source_id": fact["citations"][0]["source"]})).structured_content
-            out["get_source"] = {"id": src["source"]["id"], "cited_by": len(src["cited_by"])}
+            out["get_source"] = {"id": src["source"]["id"], "citations": len(src["cited_by"]),
+                                    "facts": len({c["fact_id"] for c in src["cited_by"]})}
     unknown = await session.call_tool("get_fact", {"fact_id": "finns-inte-xyz"})
     out["unknown_id_is_error"] = bool(unknown.is_error)
     empty = (await session.call_tool("search_facts", {"query": "zzzqqq"})).structured_content

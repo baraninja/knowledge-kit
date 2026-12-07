@@ -1,0 +1,9 @@
+{
+ "sfs-1989-253": {
+  "content_hash": "sha256:8608eb617e0df2760a77a34db4be2e6390a6cb51150c5f67cb6a5e75baf2563b",
+  "content_type": "text",
+  "fetched_on": "2026-12-06",
+  "from": "https://data.riksdagen.se/dokument/sfs-1989-253.text",
+  "kp_version": "0.1.2"
+ }
+}

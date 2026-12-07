@@ -444,7 +444,7 @@ def cmd_snapshot(args) -> int:
     from .snapshot import SnapshotError, take_snapshot
     root = find_package_root(Path(args.package) if args.package else None)
     try:
-        res = take_snapshot(root, args.source_id, args.url, force=args.force)
+        res = take_snapshot(root, args.source_id, args.url, force=args.force, file=Path(args.file).resolve() if args.file else None)
     except SnapshotError as exc:
         print(f"FEL: {exc}", file=sys.stderr)
         return 1
@@ -583,6 +583,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("snapshot", parents=[common], help="Hämta en källas text (HTML eller PDF) till snapshots/<käll-id>.txt")
     s.add_argument("source_id")
     s.add_argument("--url", help="Adress (standard: källans url i sources.yaml)")
+    s.add_argument("--file", help="En lokal fil (PDF, HTML eller text) i stället för en adress")
     s.add_argument("--force", action="store_true", help="Skriv över en befintlig textkopia")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_snapshot)

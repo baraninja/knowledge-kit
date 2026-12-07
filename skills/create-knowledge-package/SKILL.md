@@ -36,8 +36,10 @@ Avgör först vilket fall det är:
   3. Gör nästa steg som hör till den här skillen (steg 2–5 nedan) och hoppa över det som är klart.
      Ändra aldrig en befintlig uppgift utan att säga vad du ändrar och varför. Kom ihåg att en ändring
      gör att en mänsklig granskning av uppgiften inte längre gäller.
-  Stegen i `kp progress` motsvarar den här skillens steg så här: *Underlag* är steg 3, *Frågorna*,
-  *Citaten* och *Utgåvan* är steg 5, och *README och ämnesskill* är steg 4 och 5.
+  `kp progress` och den här skillen numrerar stegen olika. Utgå från namnen i `kp progress`: *Underlag*
+  och textkopiorna är steg 3 nedan, *README och ämnesskill* steg 4 och 5, och *Frågorna*, *Citaten* och
+  *Utgåvan* steg 5. Står det att textkopior inte är hämtade med `kp snapshot`, hämtar du dem med
+  `kp snapshot <käll-id> --force` och kontrollerar uppgifterna mot den riktiga texten.
   4. Är paketets egna steg klara, hänvisar du till nästa steg i `kp progress`: granskningswebben, MCP,
      införandet av en granskning eller `/distribute-knowledge-package`.
 - **Det finns inget paket.** Saknas ämne, målgrupp, avgränsning eller källor frågar du användaren innan
@@ -193,7 +195,11 @@ sökvägen så att användaren kan lägga in filen. Säg det tydligt i redovisni
   besvarar den och en lista `open` med de öppna frågor som besvarar den eller står i vägen för ett svar.
   En fråga som bara öppna frågor kan besvara, till exempel "vad behöver man ta reda på", får bara `open`.
 - **README.** Fyll i avsnittet *Om paketet* i `<målkatalog>/README.md` med syfte, målgrupp och frågorna
-  med egna ord. Rör inte avsnitten mellan `<!-- kp:… -->`-markeringar.
+  med egna ord. Avsnitt som står mellan `<!-- kp:namn -->` och `<!-- /kp:namn -->` skrivs av `kp connect`
+  och ska inte ändras. Resten av README är ditt.
+- **Öppna frågor som har fått svar.** Gäller inte längre skälet till en öppen fråga, till exempel för att
+  en källa nu går att läsa, besvarar du den med uppgifter och sätter `status: answered` och `answer`.
+  Annars uppdaterar du `note`.
 
 ```sh
 kp validate -C <målkatalog>

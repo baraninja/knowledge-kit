@@ -241,3 +241,12 @@ def test_progress_needs_hashes_readme_and_topic_skill(pkg_dir):
     skill.parent.mkdir(parents=True)
     skill.write_text("x", encoding="utf-8")
     assert steps(pkg_dir)["beskrivning"] == "klart"
+
+
+def test_a_snapshot_not_fetched_by_kp_is_flagged(pkg_dir):
+    from kpkit.quotes import verify_quotes
+    assert verify_quotes(load_package(pkg_dir))["not_fetched"] == []
+    snap = pkg_dir / "snapshots" / "sfs-1989-253.txt"
+    snap.write_text("# Utdrag\n" + snap.read_text(encoding="utf-8"), encoding="utf-8")  # e.g. written by hand
+    assert verify_quotes(load_package(pkg_dir))["not_fetched"] == ["sfs-1989-253"]
+    assert steps(pkg_dir)["citat"] != "klart"  # also changed since content_hash was recorded

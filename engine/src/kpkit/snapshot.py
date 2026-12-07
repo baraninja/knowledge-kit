@@ -19,6 +19,7 @@ import yaml
 from . import __version__
 from .quotes import SNAPSHOT_DIR, content_hash
 
+LOG = "snapshots/.kp-snapshots.json"  # what kp snapshot fetched: source id -> url, kind, date, hash
 USER_AGENT = f"knowledge-kit/{__version__} (+https://github.com/baraninja/knowledge-kit)"
 MAX_BYTES = 50 * 1024 * 1024
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -95,23 +96,58 @@ def fetch(url: str) -> tuple[str, str]:
     return text.replace("\r\n", "\n"), "text"
 
 
-def take_snapshot(root: Path, source_id: str, url: str | None = None, force: bool = False) -> dict[str, Any]:
+def read_log(root: Path) -> dict[str, Any]:
+    import json
+    f = root / LOG
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+
+
+def _log(root: Path, source_id: str, origin: str, kind: str, text: str) -> None:
+    import datetime as dt
+    import json
+    log = read_log(root)
+    log[source_id] = {"from": origin, "content_type": kind, "content_hash": content_hash(text),
+                      "fetched_on": dt.date.today().isoformat(), "kp_version": __version__}
+    (root / LOG).parent.mkdir(parents=True, exist_ok=True)
+    (root / LOG).write_text(json.dumps(log, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def read_file(path: Path) -> tuple[str, str]:
+    data = path.read_bytes()
+    if data[:5] == b"%PDF-":
+        return pdf_to_text(data), "pdf"
+    text = data.decode("utf-8", errors="replace")
+    if path.suffix.lower() in (".html", ".htm") or re.search(r"<html|<body", text[:5000], re.I):
+        return html_to_text(text), "html"
+    return text.replace("\r\n", "\n"), "text"
+
+
+def take_snapshot(root: Path, source_id: str, url: str | None = None, force: bool = False,
+                  file: Path | None = None) -> dict[str, Any]:
     if not ID_RE.fullmatch(source_id):
         raise SnapshotError(f"käll-ID {source_id!r} ska vara gemener, siffror och bindestreck")
     sources = yaml.safe_load((root / "sources.yaml").read_text(encoding="utf-8")) if (root / "sources.yaml").exists() else []
     entry = next((s for s in sources or [] if isinstance(s, dict) and s.get("id") == source_id), None)
     url = url or (entry or {}).get("url")
-    if not url:
+    if not url and not file:
         raise SnapshotError(f"{source_id} finns inte i sources.yaml – ange adressen med --url")
     rel = (entry or {}).get("snapshot") or f"{SNAPSHOT_DIR}/{source_id}.txt"
     path = (root / rel).resolve()
     if root.resolve() not in path.parents:
         raise SnapshotError(f"textkopian {rel} ligger utanför paketet")
-    text, kind = fetch(url)
+    if file:
+        if not file.exists():
+            raise SnapshotError(f"{file} finns inte")
+        text, kind = read_file(file)
+        url = str(file)
+    else:
+        text, kind = fetch(url)
     if not text.strip():
         raise SnapshotError(f"{url} gav ingen text (en skannad PDF eller en sida som byggs med JavaScript?)")
     if path.exists():
         same = path.read_text(encoding="utf-8") == text
+        if same:
+            _log(root, source_id, url, kind, text)
         if same or not force:
             state = "unchanged" if same else "kept"
             current = path.read_text(encoding="utf-8")
@@ -120,5 +156,6 @@ def take_snapshot(root: Path, source_id: str, url: str | None = None, force: boo
                     **({"fetched_hash": content_hash(text)} if state == "kept" else {})}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8", newline="\n")
+    _log(root, source_id, url, kind, text)
     return {"source_id": source_id, "url": url, "content_type": kind, "snapshot": rel, "chars": len(text),
             "content_hash": content_hash(text), "state": "written"}
