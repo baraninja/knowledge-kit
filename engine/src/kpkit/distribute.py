@@ -26,7 +26,7 @@ from typing import Any
 from . import __version__
 from .export import DEFAULT_OUT, build_export, write_export
 from .loader import Package, parse_frontmatter
-from .topic_skill import check_text, is_shortened, render, size, skill_name
+from .topic_skill import check_text, description_was_shortened, is_shortened, render, size, skill_name
 
 FORMATS = {"copilot": "Copilot-ZIP", "claude-plugin": "Claude Code-plugin", "remote-mcp": "Fjärr-MCP"}
 DELIVERIES = Path("dist") / "leveranser"
@@ -78,7 +78,8 @@ def public_remote(url: str) -> str | None:
     m = re.match(r"^(https?|ssh)://(?:[^@/]*@)?(.+)$", url, re.I)
     if m:
         return f"{m.group(1)}://{m.group(2)}"
-    if re.match(r"^[\w.-]+@[\w.-]+:(?!//)[^\\]", url) and not re.match(r"^[A-Za-z]:", url):  # git@github.com:org/repo
+    # git@github.com:org/repo. Only the shared user "git": any other user name is the builder's own.
+    if re.match(r"^git@[\w.-]+:(?!//)[^\\]", url):
         return url
     return None
 
@@ -259,7 +260,11 @@ def build_copilot(pkg: Package, export: dict[str, Any], export_path: Path, relea
     d = delivery_dir(pkg, release, "copilot", out)
     name = skill_name(pkg.id)
     stage = d / ".bygg"
-    _write(stage / "SKILL.md", render(pkg.manifest, "copilot", release))
+    skill = render(pkg.manifest, "copilot", release)
+    _write(stage / "SKILL.md", skill)
+    # Whether kp had to cut the description, noted when it is built: a description that the package's own
+    # distribution.description ends with "…" is not a cut one.
+    cut = description_was_shortened(pkg.manifest, "copilot")
     for fname, text in knowledge_markdown(export).items():
         _write(stage / "references" / fname, text)
     shutil.copyfile(export_path, stage / "references" / "knowledge-export.json")
@@ -271,7 +276,7 @@ def build_copilot(pkg: Package, export: dict[str, Any], export_path: Path, relea
                 z.write(p, p.relative_to(stage).as_posix())  # SKILL.md at the root, no enclosing folder
     shutil.rmtree(stage)
     _write(d / "README.md", COPILOT_README.format(zip=zpath.name, **release))
-    return _record(d, "copilot", release, zpath.name)
+    return _record(d, "copilot", release, zpath.name, {"description_shortened": cut})
 
 
 def plugin_mcp_entry(pid: str, runner: str, engine_source: str | None, mcp_url: str | None,
@@ -439,7 +444,8 @@ def check_copilot(d: Path, rec: dict[str, Any], c: Checks) -> None:
             # Copilot chooses the skill from the description alone, so a description that was cut is an error:
             # what Copilot should recognise has to be chosen in the manifest, not left to the cut.
             desc = parse_frontmatter(skill, "SKILL.md")[0].get("description") or ""
-            whole = not is_shortened(desc)
+            # leverans.json says whether kp cut it; a delivery from before that field is judged by its ending
+            whole = not rec.get("description_shortened", is_shortened(desc))
             c.add("Beskrivningen får plats utan att kortas", whole,
                   "" if whole else f"den blev för lång och kortades till {size(desc)} byte. Skriv en kort "
                   "distribution.description och distribution.when_to_use i knowledge-package.yaml")

@@ -139,6 +139,7 @@ def test_public_remote_has_no_credentials_and_no_local_path():
     assert public_remote("https://github.com/org/repo") == "https://github.com/org/repo"
     assert public_remote("ssh://git@example.org:22/org/repo.git") == "ssh://example.org:22/org/repo.git"
     assert public_remote("git@github.com:org/repo.git") == "git@github.com:org/repo.git"
+    assert public_remote("anna@server.example.org:repo.git") is None  # the builder's own user name
     for local in ("C:/Users/anna/repo", "C:\\Users\\anna\\repo", "/home/anna/repo", "../repo", "file:///home/anna/repo"):
         assert public_remote(local) is None, local
 
@@ -228,6 +229,10 @@ def test_a_copilot_description_that_had_to_be_cut_fails_the_check(pkg_dir):
     (short,) = [c for c in res["checks"] if c["check"] == "Beskrivningen får plats utan att kortas"]
     assert not short["ok"] and short["level"] == "error" and "distribution.description" in short["detail"]
     data["distribution"] = {"description": "Allmänna helgdagar.", "when_to_use": "helgdagar, röda dagar"}
+    m.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    assert main(["package", "copilot", "-C", str(pkg_dir), "--today", TODAY]) == 0
+    # the package's own text may end with "…": only a cut made by kp fails the check
+    data["distribution"] = {"description": "Allmänna helgdagar.", "when_to_use": "helgdagar, röda dagar, klämdagar …"}
     m.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
     assert main(["package", "copilot", "-C", str(pkg_dir), "--today", TODAY]) == 0
 

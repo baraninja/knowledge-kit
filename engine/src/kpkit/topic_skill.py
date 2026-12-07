@@ -67,17 +67,26 @@ def _out_of_scope(manifest: dict[str, Any]) -> list[str]:
     return [x for x in lines if x]
 
 
-def description(manifest: dict[str, Any], target: str) -> str:
-    """The skill's description. The default is short on purpose: the title, what the skill does and, for Copilot,
-    which has no when_to_use, the words that should make it choose the skill. distribution.description and
-    distribution.when_to_use in the manifest replace the defaults."""
+def full_description(manifest: dict[str, Any], target: str) -> str:
+    """The skill's description before it is fitted to the limit. The default is short on purpose: the title, what
+    the skill does and, for Copilot, which has no when_to_use, the words that should make it choose the skill.
+    distribution.description and distribution.when_to_use in the manifest replace the defaults."""
     dist = manifest.get("distribution") or {}
     text = dist.get("description") or (
         f"{manifest['title']}. Källbelagd vägledning ur kunskapspaketet {manifest['id']}: svarar med uppgifts-ID "
         f"och källor och hänvisar vidare när underlaget inte räcker.")
     if target == "copilot":  # Copilot has no when_to_use: the description alone decides when the skill is used
         text = f"{text} Använd vid frågor om: {when_to_use(manifest)}"
-    return shorten(text, MAX_DESCRIPTION)
+    return text
+
+
+def description(manifest: dict[str, Any], target: str) -> str:
+    return shorten(full_description(manifest, target), MAX_DESCRIPTION)
+
+
+def description_was_shortened(manifest: dict[str, Any], target: str) -> bool:
+    """True when kp had to cut the description to fit the limit."""
+    return size(full_description(manifest, target)) > MAX_DESCRIPTION
 
 
 SHORTENED = "…"
@@ -109,6 +118,7 @@ def shorten(text: str, limit: int) -> str:
 
 def is_shortened(description: str) -> bool:
     return description.endswith(SHORTENED)
+
 
 
 def when_to_use(manifest: dict[str, Any]) -> str:

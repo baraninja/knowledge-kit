@@ -185,8 +185,8 @@ kp topic-skill -C <målkatalog>
 Skriv utskriften oförändrad till `<målkatalog>/.claude/skills/<id>/SKILL.md`. Vill du styra när
 skillen väljs, till exempel med fler sökord, lägger du dem i `distribution.when_to_use` i manifestet och
 kör kommandot igen. Håll `distribution.description` och `distribution.when_to_use` korta, tillsammans
-under 1 024 byte. I Copilot är de det enda som avgör när skillen används. Ändra inte i den utskrivna texten. Finns filen redan lämnar du den orörd och säger
-det.
+under 1 024 byte. I Copilot är de det enda som avgör när skillen används. Ändra inte i den utskrivna
+texten. Finns filen redan lämnar du den orörd och säger det.
 
 Claude Code skyddar `.claude/`, så skrivningen kräver att användaren godkänner den. Det är avsiktligt,
 eftersom filen installerar en skill. Försök inte ta dig runt spärren på något annat sätt. Om
