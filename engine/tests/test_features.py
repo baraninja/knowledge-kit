@@ -157,6 +157,29 @@ def test_find_quote_with_ellipsis_and_case():
     assert find_quote("allmänna helgdagar är söndagarna", text) == "found_ignoring_case"
 
 
+def test_find_quote_across_a_page_break():
+    # pdftotext: the page number on a line of its own in the footer, then a form feed
+    footer = ("Arbetstagaren väljer själv om han eller hon vill ansöka om studieledighet och\n\n"
+              "                                               17\n"
+              "\fstudiestöd för en utbildning (oavsett om utbildningen är en förebyggande insats\n")
+    assert find_quote("väljer själv om han eller hon vill ansöka om studieledighet och studiestöd för en utbildning",
+                      footer) == "found"
+    # the page number in the header after the form feed, and a word split by a hyphen across the break
+    header = "ansöka om studie-\n\f   18\nledighet och studiestöd"
+    assert find_quote("ansöka om studieledighet och studiestöd", header) == "found"
+    # a number in the running text is kept: it is not on a line of its own next to a form feed
+    text = "beloppet är\n17\nkronor per dag\fNästa sida"
+    assert find_quote("beloppet är kronor per dag", text) == "not_found"
+    assert find_quote("beloppet är 17 kronor per dag", text) == "found"
+    # a quote that keeps the page number is still found in the text as it is
+    assert find_quote("studieledighet och 17 studiestöd", footer) == "found"
+
+
+def test_content_hash_keeps_page_numbers():
+    """Page numbers are dropped only when quotes are looked up, so recorded hashes stay valid."""
+    assert content_hash("sida ett\n\n 1\n\fsida två") != content_hash("sida ett\n\fsida två")
+
+
 def write_snapshot(p: Path, text: str) -> None:
     (p / "snapshots").mkdir(exist_ok=True)
     (p / "snapshots" / "sfs-1989-253.txt").write_text(text, encoding="utf-8")

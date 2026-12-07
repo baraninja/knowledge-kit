@@ -4,7 +4,8 @@ A source's copy is the plain-text file named by `snapshot` in sources.yaml, or s
 PDF or a web page differs from the quote in small ways, so both are normalised before they are compared:
 Unicode forms and ligatures, soft hyphens and zero-width characters, typographic quotes and dashes, words
 split by a hyphen at a line break, and all runs of white space. A quote that leaves something out with an
-ellipsis (… or ... or […]) matches when its parts are found in order.
+ellipsis (… or ... or […]) matches when its parts are found in order. A quote that runs across a page break
+in text from a PDF matches although the copy has the page number between the two pages.
 
 `content_hash` in sources.yaml records the hash of the normalised copy when the source was read. A copy whose
 hash differs has changed since then, and the facts that cite it should be checked again.
@@ -27,6 +28,9 @@ _PUNCT = str.maketrans({"‘": "'", "’": "'", "‚": "'", "‛": "'", "′": "
                         "″": '"', "‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-",
                         "―": "-", "−": "-", " ": " ", " ": " ", " ": " "})
 _ELLIPSIS = re.compile(r"\s*(?:\[\s*(?:…|\.\.\.)\s*\]|…|\.\.\.)\s*")
+# A page number on a line of its own next to a form feed, as pdftotext writes it: in the footer before the
+# break or in the header after it. Only next to a form feed, so a number in the running text is never dropped.
+_PAGE_NUMBER = re.compile(r"\n[ \t]*\d{1,4}[ \t]*(?:\r?\n[ \t]*)*\f|\f(?:[ \t]*\r?\n)*[ \t]*\d{1,4}[ \t]*(?=\r?\n)")
 
 
 def normalise(text: str, join_hyphenation: bool = True) -> str:
@@ -34,6 +38,11 @@ def normalise(text: str, join_hyphenation: bool = True) -> str:
     if join_hyphenation:
         text = re.sub(r"(\w)-[ \t]*\r?\n\s*(\w)", r"\1\2", text)  # avstav-\nning -> avstavning
     return re.sub(r"\s+", " ", text).strip()
+
+
+def drop_page_numbers(text: str) -> str:
+    """The text with page numbers at page breaks removed. Only for finding quotes, never for content_hash."""
+    return _PAGE_NUMBER.sub("\n", text)
 
 
 def content_hash(text: str) -> str:
@@ -60,7 +69,10 @@ def find_quote(quote: str, source_text: str) -> str:
     parts = _parts(quote)
     if not parts:
         return "not_found"
-    variants = [normalise(source_text), normalise(source_text, join_hyphenation=False)]
+    texts = [source_text]
+    if "\f" in source_text:
+        texts.append(drop_page_numbers(source_text))
+    variants = [normalise(t, join_hyphenation=j) for t in texts for j in (True, False)]
     if any(_in_order(parts, v) for v in variants):
         return "found"
     if any(_in_order([p.casefold() for p in parts], v.casefold()) for v in variants):
