@@ -109,7 +109,7 @@ def _snapshot(template: Path, ref: str | None, into: Path) -> dict[str, Any]:
 def _set_line(text: str, key: str, value: str) -> str:
     line = f"{key}: {json.dumps(value, ensure_ascii=False)}"
     pat = re.compile(rf"^{re.escape(key)}:.*$", re.M)
-    return pat.sub(line, text, count=1) if pat.search(text) else text.rstrip("\n") + "\n" + line + "\n"
+    return pat.sub(lambda _m: line, text, count=1) if pat.search(text) else text.rstrip("\n") + "\n" + line + "\n"
 
 
 def _render_readme(text: str, fields: dict[str, str]) -> str:

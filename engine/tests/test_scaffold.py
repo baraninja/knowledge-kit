@@ -231,3 +231,13 @@ def test_upgrade_template_cli_dry_run(git_template, tmp_path, capsys):
     assert not (tmp_path / "p" / "NEW.md").exists()
     assert main(["upgrade-template", "-C", str(tmp_path / "p"), "--template", str(git_template), "--apply"]) == 0
     assert (tmp_path / "p" / "NEW.md").exists()
+
+
+def test_manifest_lines_keep_backslashes():
+    """A Windows path in template_source: re.sub must not read its backslashes as escapes."""
+    from kpkit.scaffold import _set_line
+    from kpkit.upgrade import _set_source
+    path = "C:\\Users\\anna\\mall"
+    text = _set_source("id: x\ntemplate_source:\n  ref: \"v1\"\n", {"path": path, "ref": "v2"})
+    assert yaml.safe_load(text)["template_source"] == {"path": path, "ref": "v2"}
+    assert yaml.safe_load(_set_line("title: a\n", "title", "D:\\x\\y"))["title"] == "D:\\x\\y"

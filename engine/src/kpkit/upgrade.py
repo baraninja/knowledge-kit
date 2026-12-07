@@ -73,7 +73,7 @@ def _manifest_value(text: str, key: str) -> Any:
 def _set_source(text: str, source: dict[str, Any]) -> str:
     block = "template_source:\n" + "".join(f"  {k}: {json.dumps(v, ensure_ascii=False)}\n" for k, v in source.items() if v)
     pat = re.compile(r"^template_source:[^\n]*\n(?:[ \t]+[^\n]*\n?)*", re.M)
-    return pat.sub(block, text, count=1) if pat.search(text) else text.rstrip("\n") + "\n" + block
+    return pat.sub(lambda _m: block, text, count=1) if pat.search(text) else text.rstrip("\n") + "\n" + block
 
 
 def plan(package: Path, template: Path, ref: str | None = None) -> dict[str, Any]:
