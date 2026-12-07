@@ -31,8 +31,12 @@ Saknas `kp` hänvisar du till installationen i knowledge-kit och avbryter. Visa 
   `/create-knowledge-package P`.
 - **Uppgifter markerade Fel eller Oklart, eller ändrade sedan granskningen:** säg det och rekommendera
   att de rättas och granskas igen innan något publiceras. En testleverans går ändå att bygga.
-- **Inte alla uppgifter granskade och godkända av en människa:** leveransen blir en **testutgåva**.
-  Ämnesskillen säger det då i varje svar. Säg det till användaren innan du bygger.
+- **Inte alla uppgifter granskade och godkända av en människa:** leveransen blir en **testutgåva**, även
+  om några är granskade (`partly_reviewed`). Ämnesskillen säger det då i varje svar. Säg det till
+  användaren innan du bygger.
+- **Textkopior som inte är hämtade med `kp snapshot`, eller `content_hash` som saknas:** en testleverans
+  går att bygga, men säg att källarbetet ska göras klart med `/create-knowledge-package P` innan något
+  publiceras.
 
 ## 1. Välj distributionsform
 
@@ -49,8 +53,10 @@ I en körning utan gränssnitt utan `form=` bygger du ingenting. Skriv i ställe
 Följdfrågor:
 
 - **Claude Code-plugin.** Finns det en fjärr-MCP för paketet? Ja: `--mcp-url <adress>/<paket-id>/mcp`,
-  och `--token-env KP_MCP_TOKEN` om tjänsten kräver token. Nej: MCP-servern startas lokalt med `uvx`
-  (standard), eller med `--runner kp` om alla användare har knowledge-kit installerat.
+  och `--token-env KP_MCP_TOKEN` om tjänsten kräver token. Nej, eller inget svar: MCP-servern startas
+  lokalt med `uvx` (standard). `--runner kp` passar om alla användare har knowledge-kit installerat.
+  `uvx` hämtar motorn från GitHub första gången. I ett slutet nät behövs `--engine-source` mot en intern
+  kopia.
 - **Fjärr-MCP.** Finns det redan en gemensam tjänst? Ja: ange dess adress med `--url`. Nej: leveransen är
   en driftsättningsmall för egen drift.
 - **Utgivare.** Står varken `owner` eller `distribution.publisher` i `P/knowledge-package.yaml`, eller

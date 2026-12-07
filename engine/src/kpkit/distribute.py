@@ -286,7 +286,7 @@ def build_plugin(pkg: Package, export: dict[str, Any], export_path: Path, releas
     _json(root / ".claude-plugin" / "marketplace.json", {
         "name": market, "owner": {"name": publisher},
         "plugins": [{"name": name, "source": f"./plugins/{name}", "description": desc, "version": version}]})
-    _write(root / "README.md", PLUGIN_README.format(name=name, market=market, pid=pkg.id,
+    _write(root / "README.md", PLUGIN_README.format(name=name, market=market, pid=pkg.id, market_path=root,
                                                     runner_note=RUNNER_NOTE[("url" if mcp_url else runner)], **release))
     return _record(d, "claude-plugin", release, "marketplace",
                    {"plugin": name, "marketplace": market, "mcp": "remote" if mcp_url else runner})
@@ -623,8 +623,10 @@ Utgåva: {release_id}, byggd {built_at}. Exportens kontrollsumma: {export_sha256
 """
 
 RUNNER_NOTE = {
-    "uvx": "MCP-servern startas med `uvx`, som hämtar motorn första gången. Användaren behöver "
-           "[uv](https://docs.astral.sh/uv/) och nätåtkomst vid första starten.",
+    "uvx": "MCP-servern startas med `uvx`, som hämtar motorn första gången från adressen i `.mcp.json` "
+           "(knowledge-kit på GitHub). Användaren behöver [uv](https://docs.astral.sh/uv/) och åtkomst till den "
+           "adressen vid första starten. I ett slutet nät bygger ni om pluginet med `--engine-source` mot en intern "
+           "kopia, eller med `--runner kp`.",
     "kp": "MCP-servern startas med `kp`. Användaren behöver knowledge-kit installerat (`kp` i PATH).",
     "url": "MCP-servern är en fjärrtjänst. Användaren behöver nätåtkomst till den och, om tjänsten kräver "
            "det, en token i miljövariabeln som `.mcp.json` anger.",
@@ -640,9 +642,11 @@ Den här mappen är en pluginkatalog (marketplace) med pluginet `{name}`. Plugin
 ## Prova lokalt
 
 ```sh
-claude plugin marketplace add ./marketplace
+claude plugin marketplace add "{market_path}"
 claude plugin install {name}@{market}
 ```
+
+`{market_path}` är mappen där den här filen ligger.
 
 Starta en ny Claude Code-session och fråga något i ämnet, eller kör `/{name}:{name}`.
 

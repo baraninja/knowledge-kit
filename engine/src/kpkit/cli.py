@@ -281,7 +281,8 @@ def cmd_package(args) -> int:
     if args.json:
         print(json.dumps({"record": rec, "check": res}, ensure_ascii=False, indent=1))
     else:
-        level = {"reviewed": "granskad", "partly_reviewed": "delvis granskad", "unreviewed": "TESTUTGÅVA, inte granskad"}[review["level"]]
+        level = {"reviewed": "granskad", "partly_reviewed": f"TESTUTGÅVA, {review['human_approved']} av {review['facts']} granskade",
+                 "unreviewed": "TESTUTGÅVA, inte granskad"}[review["level"]]
         print(f"Utgåva {release['release_id']} av {pkg.id} ({level}) -> {d}")
         print(render_check(res), end="")
     return 0 if res["ok"] else 1

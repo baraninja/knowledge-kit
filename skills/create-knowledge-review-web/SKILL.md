@@ -54,7 +54,9 @@ Ber användaren om att föra in en sakkunnigs granskning, eller visar `kp progre
 granskningsfil (`granskning-*.json`) i paketmappen inte är införd, gör du så här:
 
 1. `kp review import <fil> -C P`: en torrkörning. Visa vad som förs in, vad som redan finns och vad som
-   gäller en äldre version av en uppgift.
+   gäller en äldre version av en uppgift. Visa också **granskarens namn** ur filen och be användaren
+   bekräfta att det är den sakkunniga som har granskat. Står det något annat, till exempel att det är en
+   test, säger du det tydligt innan något förs in.
 2. Kör samma kommando med `--apply` först när användaren har sagt ja, och sedan `kp build -C P`.
 3. Visa `kp progress -C P`. Uppgifter som markerats **Fel** eller **Oklart** rättas med
    `/create-knowledge-package P` och granskas sedan igen. När alla är godkända kan paketet levereras med

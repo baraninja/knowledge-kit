@@ -51,8 +51,18 @@ def progress(pkg: Package, today: dt.date) -> dict[str, Any]:
     steps = []
 
     placeholder = m.get("id") in PLACEHOLDER_IDS or str(m.get("purpose", "")).startswith("Beskriv")
+    newer_template = None
+    try:
+        from .scaffold import template_dir
+        tv = (template_dir(None) / "TEMPLATE_VERSION").read_text(encoding="utf-8").strip()
+        from packaging.version import Version
+        if m.get("template_version") and Version(tv) > Version(str(m["template_version"])):
+            newer_template = tv
+    except Exception:  # noqa: BLE001 - no template configured, or an unreadable version: say nothing
+        pass
     steps.append(_step("skapat", "Paketet är skapat och beskrivet", TODO if placeholder else DONE,
-                       f"mallversion {m.get('template_version')}" if not placeholder else "manifestet har mallens platshållare",
+                       (f"mallversion {m.get('template_version')}" + (f" (mallen finns i version {newer_template}: jämför CLAUDE.md och FORMAT.md med mallens)" if newer_template else ""))
+                       if not placeholder else "manifestet har mallens platshållare",
                        "Beskriv ämne, målgrupp, avgränsning och källor", f"/create-knowledge-package {arg} ämne=… målgrupp=… avgränsning=… källor=…"))
 
     nf, ns = len(pkg.facts), len(pkg.sources)
@@ -172,7 +182,8 @@ def progress(pkg: Package, today: dt.date) -> dict[str, Any]:
     now = [d for d in deliveries if d["release_id"] == current and d["checked_ok"]]
     if now:
         kinds = ", ".join(sorted({d["format"] for d in now}))
-        level = "testutgåva (inte granskad)" if all(d["review_level"] != "reviewed" for d in now) else "granskad utgåva"
+        level = "granskad utgåva" if any(d["review_level"] == "reviewed" for d in now) else \
+            "testutgåva (delvis granskad)" if any(d["review_level"] == "partly_reviewed" for d in now) else "testutgåva (inte granskad)"
         steps.append(_step("leverans", "En leverans är byggd och kontrollerad", DONE, f"{kinds}, {level}"))
     elif deliveries:
         steps.append(_step("leverans", "En leverans är byggd och kontrollerad", PARTLY,

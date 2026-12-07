@@ -166,8 +166,9 @@ def release_line(release: dict[str, Any] | None) -> str:
         return ""
     r = release["review"]
     level = {"reviewed": "Alla uppgifter är granskade och godkända av en människa.",
-             "partly_reviewed": f"{r['human_approved']} av {r['facts']} uppgifter är granskade och godkända av en "
-                                "människa. Övriga är bara kontrollerade av en AI-agent.",
+             "partly_reviewed": f"TESTUTGÅVA: {r['human_approved']} av {r['facts']} uppgifter är granskade och godkända "
+                                "av en människa. Övriga är bara kontrollerade av en AI-agent. Säg i varje svar om "
+                                "uppgifterna du använder är granskade.",
              "unreviewed": "TESTUTGÅVA: ingen uppgift är ännu granskad av en människa. Säg det i varje svar."}[r["level"]]
     return (f"\n**Utgåva {release['release_id']}** av paketet `{release['package_id']}`, byggd "
             f"{release['built_at'][:10]}. {level}\n")
