@@ -24,8 +24,8 @@ CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "k
 EXCLUDE_ANYWHERE = {".git", "dist", ".DS_Store"}
 # Files in the template's root that describe the template itself, not a package. LICENSE is the template's
 # own licence (CC0): a new package chooses its own. README.md is the template's README: a package gets its
-# own README.md from PACKAGE_README.md instead.
-EXCLUDE_TOP = {"examples", "TEMPLATE_VERSION", "LICENSE", "README.md", "PACKAGE_README.md"}
+# own README.md from PACKAGE_README.md instead, and README.en.md is its English version.
+EXCLUDE_TOP = {"examples", "TEMPLATE_VERSION", "LICENSE", "README.md", "README.en.md", "PACKAGE_README.md"}
 PACKAGE_README = "PACKAGE_README.md"
 
 

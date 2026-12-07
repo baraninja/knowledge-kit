@@ -140,6 +140,7 @@ def _template_with_readmes(tmp_path):
     t.mkdir()
     (t / "knowledge-package.yaml").write_text((Path(__file__).parent / "fixtures" / "helgdagar" / "knowledge-package.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     (t / "README.md").write_text("# Mall för källbelagda kunskapspaket\n", encoding="utf-8")
+    (t / "README.en.md").write_text("# Template for source-backed knowledge packages\n", encoding="utf-8")
     (t / "PACKAGE_README.md").write_text("# {{title}}\n\nPaket-ID: `{{id}}`.\n", encoding="utf-8")
     (t / "FORMAT.md").write_text("# Formatet\n", encoding="utf-8")
     return t
@@ -151,6 +152,7 @@ def test_package_readme_comes_from_package_readme(tmp_path):
     p = tmp_path / "p"
     assert (p / "README.md").read_text(encoding="utf-8") == "# Mitt paket\n\nPaket-ID: `mitt-paket`.\n"
     assert (p / "FORMAT.md").exists() and not (p / "PACKAGE_README.md").exists()
+    assert not (p / "README.en.md").exists()                    # the template's English README stays behind
     assert "README.md" in res["copied"]
 
 

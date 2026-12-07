@@ -229,3 +229,61 @@ def test_set_item_keys_keeps_layout():
     assert "note: \"yes\"" in set_item_keys(text, "b", {"note": "yes"})
     with pytest.raises(RecheckError):
         set_item_keys(text, "c", {"x": "1"})
+
+
+def test_set_item_keys_finds_the_id_in_any_place():
+    text = "- accessed_on: 2026-01-01\n  id: a\n  url: x\n- id: b\n  url: y\n"
+    out = set_item_keys(text, "a", {"accessed_on": "2027-01-01", "review_by": "2028-01-01"})
+    assert out == "- accessed_on: 2027-01-01\n  id: a\n  url: x\n  review_by: 2028-01-01\n- id: b\n  url: y\n"
+    nested = "- id: a\n  parts:\n    - id: b\n- id: b\n  url: y\n"
+    assert set_item_keys(nested, "b", {"url": "z"}).endswith("- id: b\n  url: z\n")
+
+
+def test_sorted_keys_in_sources_yaml_import_like_the_dry_run(pkg_dir, monkeypatch):
+    s = pkg_dir / "sources.yaml"
+    data = yaml.safe_load(s.read_text(encoding="utf-8"))
+    s.write_text(yaml.safe_dump(data, sort_keys=True, allow_unicode=True), encoding="utf-8")
+    assert not s.read_text(encoding="utf-8").startswith("- id:")
+    assert main(["validate", "-C", str(pkg_dir)]) == 0
+    fetch_fresh(pkg_dir, monkeypatch)
+    res = results([("datum-paskdagen", "confirmed", EVIDENCE, {})])
+    import_results(load_package(pkg_dir), res, NOW)                      # the dry run works out the same edits
+    import_results(load_package(pkg_dir), res, NOW, apply=True)
+    assert yaml.safe_load(s.read_text(encoding="utf-8"))[0]["accessed_on"].isoformat() == NOW.isoformat()
+    assert main(["validate", "-C", str(pkg_dir)]) == 0
+
+
+def test_a_file_that_cannot_be_edited_fails_in_the_dry_run(pkg_dir, monkeypatch):
+    f = pkg_dir / "facts" / "datum-paskdagen.md"
+    text = f.read_text(encoding="utf-8")
+    block = text[text.index("check:"):]
+    block = block[:block.index("\n---")]
+    flow = yaml.safe_load(block)["check"]
+    f.write_text(text.replace(block, "check: " + json.dumps(flow, ensure_ascii=False, default=str)), encoding="utf-8")
+    assert main(["validate", "-C", str(pkg_dir)]) == 0
+    fetch_fresh(pkg_dir, monkeypatch)
+    with pytest.raises(RecheckError, match="kan inte föra in datumen"):
+        import_results(load_package(pkg_dir), results([("datum-paskdagen", "confirmed", EVIDENCE, {})]), NOW)
+
+
+def two_sources(pkg_dir: Path) -> None:
+    """A second source, cited by datum-paskdagen together with the first."""
+    s = pkg_dir / "sources.yaml"
+    s.write_text(s.read_text(encoding="utf-8") + "- id: andra-kallan\n  publisher: Exempel\n  title: En andra källa\n"
+                 "  url: https://example.org/\n  kind: web_page\n  accessed_on: 2026-06-01\n  review_by: 2027-12-06\n", encoding="utf-8")
+    f = pkg_dir / "facts" / "datum-paskdagen.md"
+    f.write_text(f.read_text(encoding="utf-8").replace("citations:\n", "citations:\n  - source: andra-kallan\n    locator: {kind: section, value: \"1\"}\n", 1),
+                 encoding="utf-8")
+
+
+def test_the_other_sources_of_a_due_fact_come_along_and_a_source_just_read_waits(pkg_dir):
+    two_sources(pkg_dir)
+    pkg = load_package(pkg_dir)
+    assert main(["validate", "-C", str(pkg_dir), "--today", "2027-11-20"]) == 0
+    q = queue(pkg, dt.date(2027, 11, 20), max_sources=1)
+    assert [e["source"] for e in q["sources"]] == ["andra-kallan", SID]   # read longest ago first; the other comes along
+    assert q["not_this_run"] == []
+    assert any("citerar också" in r for e in q["sources"] for r in e["reasons"])
+    assert [e["source"] for e in queue(pkg, dt.date(2027, 11, 20), max_sources=0)["sources"]] == []
+    q = queue(pkg, dt.date(2027, 11, 20), only=SID)
+    assert [e["source"] for e in q["sources"]] == [SID]                  # --only takes just that source

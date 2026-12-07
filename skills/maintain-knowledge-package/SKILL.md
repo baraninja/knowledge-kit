@@ -22,6 +22,8 @@ uppgifts-ID och granskningsregler. **Den publicerar aldrig, slår aldrig ihop en
   En källa som inte går att hämta blir `unreadable` och nämns i rapporten. För in kontrolldatum för verifierade
   bekräftelser utan att fråga, eftersom de bara ändrar datum. Avsluta alltid med rapporten.
 - `max-källor=N` begränsar antalet källor. Standard är `maintenance.max_sources` i manifestet, annars 8.
+  En uppgift förnyas bara när alla källor den citerar kontrolleras i samma körning. Därför tar kön med
+  uppgiftens övriga källor, även om taket då passeras.
 - Ett argument som är ett käll-ID, ett uppgifts-ID eller ett bevaknings-ID kontrollerar bara det.
 
 ## 0. Förutsättningar
@@ -53,6 +55,9 @@ Kön har en post per källa med alla uppgifter som citerar den, så varje källa
 1. bevakningspunkter (`notes/watch.yaml`) vars väntade publiceringsfönster är öppet eller har passerat
 2. källor där en uppgifts eller källans granskningsdatum har passerat
 3. källor där granskningsdatumet infaller inom horisonten (`maintenance.horizon_days`, annars 30 dagar)
+
+Bland källor med samma läge kommer den som lästes för längst sedan först, så att en källa som nyss lästes inte
+håller de andra borta.
 
 Är kön tom: skriv det i rapporten och avsluta. I manuellt läge visar du kön för varje källa: källan, antalet
 uppgifter och varför den är med.
