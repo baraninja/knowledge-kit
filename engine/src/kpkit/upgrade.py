@@ -7,7 +7,9 @@ a package falls into one of these groups:
 current    the package already has the new version's text
 replace    the package has not changed the file since the old version: it gets the new text
 add        a new file in the template, which the package does not have
-merge      .gitignore: the lines the new version adds are added, nothing is removed
+merge      .gitignore: the lines the new version adds are added, and lines the old version had and the new one
+           has dropped are removed if the package still has them. The new lines go where the first removed line
+           stood, so the package's own lines below it, such as !exceptions, keep coming after them.
 manual     the package has changed the file, and so has the template: shown as a diff from the old to the new
            template version, for a person (or Claude) to carry over by hand
 kept       the package has changed the file, the template has not: nothing to do
@@ -63,6 +65,28 @@ def _diff(old: bytes | None, new: bytes | None, name: str) -> str:
     return "".join(difflib.unified_diff(a, b, f"mall {name} (gammal)", f"mall {name} (ny)", n=2))
 
 
+def merge_lines(mine: str, old: str | None, new: str) -> tuple[list[str], list[str]]:
+    """Lines to add (new in the template, not in the package) and to remove (in the old template, gone from the
+    new one, still in the package). A line the package has removed itself is not brought back. Blank lines are
+    left alone. Without the old version every missing line is added and nothing is removed."""
+    have, had = set(mine.splitlines()), set((old or "").splitlines())
+    new_lines = new.splitlines()
+    added = list(dict.fromkeys(ln for ln in new_lines if ln.strip() and ln not in have and (old is None or ln not in had)))
+    gone = set(new_lines)
+    removed = list(dict.fromkeys(ln for ln in (old or "").splitlines() if ln.strip() and ln not in gone and ln in have))
+    return added, removed
+
+
+def merged_text(mine: str, added: list[str], removed: list[str]) -> str:
+    lines = mine.splitlines()
+    at = next((i for i, ln in enumerate(lines) if ln in removed), None)
+    if at is None:
+        lines += added
+    else:
+        lines = [ln for ln in lines[:at] if ln not in removed] + added + [ln for ln in lines[at:] if ln not in removed]
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
 def _manifest_value(text: str, key: str) -> Any:
     try:
         return (yaml.safe_load(text) or {}).get(key)
@@ -114,9 +138,8 @@ def plan(package: Path, template: Path, ref: str | None = None) -> dict[str, Any
         elif old is not None and mine == old:
             entry["action"] = "replace"
         elif rel in MERGE_LINES:
-            have = set(mine.decode("utf-8", errors="replace").splitlines())
-            missing = [ln for ln in new.decode("utf-8", errors="replace").splitlines() if ln not in have]
-            entry.update(action="merge" if missing else "kept", lines=missing)
+            added, removed = merge_lines(*(None if b is None else b.decode("utf-8", errors="replace") for b in (mine, old, new)))
+            entry.update(action="merge" if added or removed else "kept", lines=added, removed=removed)
         elif old is not None and old == new:
             entry["action"] = "kept"
         else:
@@ -162,7 +185,7 @@ def apply(result: dict[str, Any], template: Path, ref: str | None = None) -> dic
                 written.append(c["path"])
             elif c["action"] == "merge":
                 text = dst.read_text(encoding="utf-8")
-                dst.write_text(text.rstrip("\n") + "\n" + "\n".join(c["lines"]) + "\n", encoding="utf-8", newline="\n")
+                dst.write_text(merged_text(text, c["lines"], c.get("removed", [])), encoding="utf-8", newline="\n")
                 written.append(c["path"])
     m = result["manifest"]
     if m:
@@ -178,7 +201,7 @@ def apply(result: dict[str, Any], template: Path, ref: str | None = None) -> dic
     return {**result, "written": written}
 
 
-LABELS = {"replace": "byts mot den nya texten", "add": "läggs till", "merge": "får nya rader", "current": "redan aktuell",
+LABELS = {"replace": "byts mot den nya texten", "add": "läggs till", "merge": "rader läggs till eller tas bort", "current": "redan aktuell",
           "kept": "ändrad i paketet, oförändrad i mallen", "manual": "för in för hand",
           "removed": "finns inte längre i mallen (tas inte bort)", "deleted": "borttagen i paketet (läggs inte tillbaka)"}
 
@@ -194,7 +217,8 @@ def render(r: dict[str, Any], applied: bool = False) -> str:
     for c in r["changes"]:
         if c["action"] == "current":
             continue
-        extra = f": {', '.join(c['lines'])}" if c.get("lines") else ""
+        extra = (f"; nya rader: {', '.join(c['lines'])}" if c.get("lines") else "") \
+            + (f"; tas bort: {', '.join(c['removed'])}" if c.get("removed") else "")
         lines.append(f"  [{c['action']:>7}] {c['path']} – {LABELS[c['action']]}{extra}")
     for key, value in r["manifest"].items():
         lines.append(f"  [manifest] {key} → {value if not isinstance(value, dict) else value.get('ref') or value.get('commit')}")
