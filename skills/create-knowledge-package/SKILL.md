@@ -195,8 +195,8 @@ sökvägen så att användaren kan lägga in filen. Säg det tydligt i redovisni
   besvarar den och en lista `open` med de öppna frågor som besvarar den eller står i vägen för ett svar.
   En fråga som bara öppna frågor kan besvara, till exempel "vad behöver man ta reda på", får bara `open`.
 - **README.** Fyll i avsnittet *Om paketet* i `<målkatalog>/README.md` med syfte, målgrupp och frågorna
-  med egna ord. Avsnitt som står mellan `<!-- kp:namn -->` och `<!-- /kp:namn -->` skrivs av `kp connect`
-  och ska inte ändras. Resten av README är ditt.
+  med egna ord. Avsnitt som står mellan `<!-- kp:namn … -->` och `<!-- /kp:namn -->` skrivs av `kp connect`,
+  som också uppdaterar dem när motorn får en ny text. Ändra dem inte, för då uppdateras de inte längre. Resten av README är ditt.
 - **Öppna frågor som har fått svar.** Gäller inte längre skälet till en öppen fråga, till exempel för att
   en källa nu går att läsa, besvarar du den med uppgifter och sätter `status: answered` och `answer`.
   Annars uppdaterar du `note`.

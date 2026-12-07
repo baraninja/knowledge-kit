@@ -499,6 +499,10 @@ def cmd_connect(args) -> int:
     pkg = load_package(find_package_root(Path(args.package) if args.package else None))
     res = connect_mcp(pkg.root, f"kp-{pkg.id}") if args.what == "mcp" else connect_review_web(pkg.root)
     print(json.dumps({"package": str(pkg.root), "what": args.what, **res}, ensure_ascii=False, indent=1))
+    if res["readme"] == "edited":
+        print(f"README: avsnittet kp:{args.what} är ändrat för hand och lämnas som det är. Motorn har en nyare text; "
+              "jämför och för in den själv om den behövs (ta bort avsnittet och kör kommandot igen för att få den).",
+              file=sys.stderr)
     return 0
 
 

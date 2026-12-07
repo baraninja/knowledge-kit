@@ -250,3 +250,26 @@ def test_a_snapshot_not_fetched_by_kp_is_flagged(pkg_dir):
     snap.write_text("# Utdrag\n" + snap.read_text(encoding="utf-8"), encoding="utf-8")  # e.g. written by hand
     assert verify_quotes(load_package(pkg_dir))["not_fetched"] == ["sfs-1989-253"]
     assert steps(pkg_dir)["citat"] != "klart"  # also changed since content_hash was recorded
+
+
+def test_kp_connect_updates_an_unedited_section_and_keeps_an_edited_one(pkg_dir):
+    from kpkit.scaffold import MCP_SECTION, MCP_SECTION_PREVIOUS, connect_mcp
+    readme = pkg_dir / "README.md"
+    name = "kp-allmanna-helgdagar"
+    old = MCP_SECTION_PREVIOUS[0].format(name=name).strip()
+    # as engine 0.1.1 wrote it: no hash in the marker
+    readme.write_text(f"# Paket\n\n<!-- kp:mcp -->\n{old}\n<!-- /kp:mcp -->\n\nSlut.\n", encoding="utf-8")
+    assert connect_mcp(pkg_dir, name)["readme"] == "updated"
+    text = readme.read_text(encoding="utf-8")
+    assert MCP_SECTION.format(name=name).strip() in text and old not in text and text.endswith("Slut.\n")
+    assert "<!-- kp:mcp sha256=" in text and text.count("<!-- kp:mcp") == 1
+    assert connect_mcp(pkg_dir, name)["readme"] == "unchanged"
+    readme.write_text(text.replace("## MCP-server", "## MCP-server\n\nVår egen anteckning."), encoding="utf-8")
+    assert connect_mcp(pkg_dir, name)["readme"] == "edited"
+    assert "Vår egen anteckning." in readme.read_text(encoding="utf-8")
+
+
+def test_progress_sees_the_review_web_section_with_a_hash(pkg_dir):
+    from kpkit.scaffold import connect_review_web
+    connect_review_web(pkg_dir)
+    assert steps(pkg_dir)["granskningswebb"] == "klart"

@@ -13,6 +13,7 @@ from typing import Any
 from .export import DEFAULT_OUT
 from .loader import Package
 from .rules import fingerprint, questions, release_id, review_state
+from .scaffold import section_pattern
 from .validate import validate_package
 
 DONE, PARTLY, TODO, OPTIONAL = "klart", "delvis", "kvar", "valfritt"
@@ -143,7 +144,7 @@ def progress(pkg: Package, today: dt.date) -> dict[str, Any]:
                            f"exporten är inaktuell (byggd {built_id}, paketet är nu {current})" if built_id else "ingen export ännu",
                            "Bygg exporten", f"kp build -C {arg}"))
 
-    has_web = "<!-- kp:review-web -->" in readme_text
+    has_web = bool(section_pattern("review-web").search(readme_text))
     steps.append(_step("granskningswebb", "Granskningswebben är kopplad", DONE if has_web else TODO, "",
                        "Koppla granskningswebben så att en sakkunnig kan granska", f"/create-knowledge-review-web {arg}"))
     mcp = root / ".mcp.json"

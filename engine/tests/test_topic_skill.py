@@ -27,9 +27,14 @@ def test_frontmatter_survives_colons_quotes_and_backslashes(target):
     assert "Lön – hänvisa till SKR https://skr.se" in body
 
 
-def test_only_the_package_skill_may_run_kp():
-    assert parse_frontmatter(render(MANIFEST, "package"), "x")[0]["allowed-tools"] == "Bash(kp *) Read"
-    assert "allowed-tools" not in parse_frontmatter(render(MANIFEST, "plugin"), "x")[0]
+def test_only_the_package_skill_may_run_kp_and_both_may_use_the_mcp_tools():
+    pid = MANIFEST["id"]
+    package = parse_frontmatter(render(MANIFEST, "package"), "x")[0]["allowed-tools"].split()
+    assert package[:2] == ["Bash(kp", "*)"] and f"mcp__kp-{pid}__search_facts" in package
+    plugin = parse_frontmatter(render(MANIFEST, "plugin"), "x")[0]["allowed-tools"]
+    assert "Bash" not in plugin and f"mcp__plugin_{pid}_kp-{pid}__get_fact" in plugin
+    for target in ("copilot", "remote"):
+        assert "allowed-tools" not in parse_frontmatter(render(MANIFEST, target), "x")[0]
 
 
 def test_names_follow_copilot_rules():

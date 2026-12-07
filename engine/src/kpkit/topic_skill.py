@@ -28,6 +28,14 @@ def skill_name(package_id: str) -> str:
     return name or "kunskapspaket"
 
 
+MCP_TOOLS = ("get_package_info", "search_facts", "get_fact", "get_source")
+
+
+def mcp_tools(server: str) -> str:
+    """The package's read-only MCP tools, for allowed-tools, so that they need no approval of their own."""
+    return " ".join(f"mcp__{server}__{t}" for t in MCP_TOOLS)
+
+
 def _q(value: str) -> str:
     """A double-quoted YAML scalar (JSON strings are valid YAML)."""
     return json.dumps(value, ensure_ascii=False)
@@ -182,7 +190,9 @@ def render(manifest: dict[str, Any], target: str, release: dict[str, Any] | None
     if target != "copilot":
         front.append(f"when_to_use: {_q(when_to_use(manifest))}")
     if target == "package":
-        front.append("allowed-tools: Bash(kp *) Read")
+        front.append(f"allowed-tools: Bash(kp *) Read {mcp_tools(f'kp-{pid}')}")
+    elif target == "plugin":  # a plugin's MCP tools are named after the plugin and the server
+        front.append(f"allowed-tools: Read {mcp_tools(f'plugin_{skill_name(pid)}_kp-{pid}')}")
     front.append("---")
     questions = "\n".join(f"- {q}" for q in _questions(manifest)) or "- (inga frågor angivna)"
     oos = "\n".join(f"- {x}" for x in _out_of_scope(manifest)) or "- (ingen avgränsning angiven)"
