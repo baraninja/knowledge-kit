@@ -88,7 +88,7 @@ def test_connect_is_idempotent_and_keeps_edits(tmp_path):
     assert connect_review_web(tmp_path) == {"readme": "added", "gitignore": "added"}
     text = (tmp_path / "README.md").read_text(encoding="utf-8").replace("Granskaren markerar", "Granskaren (min text) markerar")
     (tmp_path / "README.md").write_text(text, encoding="utf-8")
-    assert connect_review_web(tmp_path) == {"readme": "unchanged", "gitignore": "unchanged"}
+    assert connect_review_web(tmp_path) == {"readme": "edited", "gitignore": "unchanged"}
     assert (tmp_path / "README.md").read_text(encoding="utf-8") == text
     assert (tmp_path / ".gitignore").read_text(encoding="utf-8").count("granskning-*.json") == 1
 

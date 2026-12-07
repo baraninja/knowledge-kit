@@ -12,7 +12,18 @@ from . import __version__
 from .export import DEFAULT_OUT, ValidationFailed, build_export, write_export
 from .loader import PackageNotFound, find_package_root, load_package
 from .reviews import import_reviews, render_import
-from .rules import fingerprint, labels, needs_recheck, questions, review_by_effective, review_state, status, today_in, validity
+from .rules import (
+    fingerprint,
+    labels,
+    needs_recheck,
+    question_state,
+    questions,
+    review_by_effective,
+    review_state,
+    status,
+    today_in,
+    validity,
+)
 from .validate import validate_package
 
 
@@ -94,9 +105,9 @@ def cmd_status(args) -> int:
         if not q["linked"]:
             print(f"  - {q['text']}")
             continue
-        open_now = [o for o in q["open"] if oq_status.get(o) == "open"]
-        state = ("besvarad" if q["answered_by"] and not open_now else "delvis besvarad" if q["answered_by"] or q["open"]
-                 else "inte besvarad")
+        state = {"answered": "besvarad", "partly": "delvis besvarad", "unanswered": "inte besvarad"}[question_state(q, oq_status)]
+        if q["open_as_answer"]:
+            state += " (svaret är de öppna frågorna)"
         print(f"  - [{q['id']}] {q['text']} – {state}")
         for fid in q["answered_by"]:
             print(f"      uppgift {fid}: {lab['status'].get(st.get(fid, ''), 'okänd uppgift')}")
@@ -201,12 +212,117 @@ def cmd_mcp(args) -> int:
     package = args.package
     if package and "${" in package:  # a client that did not expand ${CLAUDE_PROJECT_DIR:-.} itself
         package = expand(package, dict(os.environ))
-    root = find_package_root(Path(package) if package else None)
+    if args.export and not package:  # a plugin: the export travels without the package
+        export = Path(expand(args.export, dict(os.environ))).resolve()
+    else:
+        export = _export_path(args, find_package_root(Path(package) if package else None))
     try:
-        run(_export_path(args, root))
+        run(export)
     except ExportError as exc:
         print(f"FEL: {exc}", file=sys.stderr)
         return 1
+    return 0
+
+
+def cmd_mcp_http(args) -> int:
+    import os
+
+    from .http_server import find_exports, serve
+    from .mcp_server import ExportError
+    paths = [Path(e).resolve() for e in args.export or []]
+    if not paths and not args.export_dir:
+        paths = [find_package_root(Path(args.package) if args.package else None) / DEFAULT_OUT]
+    try:
+        exports = find_exports(paths, Path(args.export_dir).resolve() if args.export_dir else None)
+        token = os.environ.get("KP_MCP_TOKEN") or None
+        if not token and args.host not in ("127.0.0.1", "localhost", "::1"):
+            print("varning: KP_MCP_TOKEN är inte satt – tjänsten är öppen för alla som når den", file=sys.stderr)
+        print(f"MCP över HTTP på http://{args.host}:{args.port}/<paket-id>/mcp, {len(exports)} paket"
+              + (" (token krävs)" if token else ""), file=sys.stderr)
+        serve(exports, args.host, args.port, token)
+    except (ExportError, FileNotFoundError, ValueError) as exc:
+        print(f"FEL: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def cmd_progress(args) -> int:
+    from .progress import progress, render
+    pkg, today = _load(args)
+    p = progress(pkg, today)
+    print(json.dumps(p, ensure_ascii=False, indent=1) if args.json else render(p), end="" if not args.json else "\n")
+    return 0
+
+
+def cmd_topic_skill(args) -> int:
+    from .topic_skill import check_text, render
+    pkg, _ = _load(args)
+    text = render(pkg.manifest, args.target)
+    problems = check_text(text, args.target)
+    for p in problems:
+        print(f"FEL: {p}", file=sys.stderr)
+    print(text, end="")
+    return 1 if problems else 0
+
+
+def cmd_package(args) -> int:
+    from .distribute import BUILDERS, check_delivery, prepare, render_check, save_check
+    pkg, today = _load(args)
+    try:
+        export, export_path, release = prepare(pkg, today)
+    except ValidationFailed as exc:
+        _print_report(exc.report, False)
+        print("Ingen leverans byggdes: paketet validerar inte.")
+        return 1
+    review = release["review"]
+    if args.require_reviewed and review["level"] != "reviewed":
+        print(f"Ingen leverans byggdes: {review['human_approved']} av {review['facts']} uppgifter är granskade och "
+              "godkända av en människa (--require-reviewed).")
+        return 1
+    opts = {}
+    if args.format == "claude-plugin":
+        opts = {"runner": args.runner, "engine_source": args.engine_source, "mcp_url": args.mcp_url, "token_env": args.token_env}
+    elif args.format == "remote-mcp":
+        opts = {"url": args.url, "engine_source": args.engine_source}
+    out = Path(args.out).resolve() if args.out else None
+    rec = BUILDERS[args.format](pkg, export, export_path, release, out, **opts)
+    d = (out or pkg.root / "dist" / "leveranser" / release["release_id"]) / args.format
+    res = check_delivery(d, run=not args.no_run, docker=args.docker)
+    save_check(d, res)
+    if args.json:
+        print(json.dumps({"record": rec, "check": res}, ensure_ascii=False, indent=1))
+    else:
+        level = {"reviewed": "granskad", "partly_reviewed": f"TESTUTGÅVA, {review['human_approved']} av {review['facts']} granskade",
+                 "unreviewed": "TESTUTGÅVA, inte granskad"}[review["level"]]
+        print(f"Utgåva {release['release_id']} av {pkg.id} ({level}) -> {d}")
+        print(render_check(res), end="")
+    return 0 if res["ok"] else 1
+
+
+def cmd_check_delivery(args) -> int:
+    from .distribute import DeliveryError, check_delivery, render_check, save_check
+    d = Path(args.delivery).resolve()
+    try:
+        res = check_delivery(d, run=not args.no_run, docker=args.docker)
+    except DeliveryError as exc:
+        print(f"FEL: {exc}", file=sys.stderr)
+        return 2
+    save_check(d, res)
+    print(json.dumps(res, ensure_ascii=False, indent=1) if args.json else render_check(res), end="" if not args.json else "\n")
+    return 0 if res["ok"] else 1
+
+
+def cmd_record_publication(args) -> int:
+    from .distribute import DeliveryError, record_publication
+    pkg, today = _load(args)
+    try:
+        res = record_publication(pkg.root, Path(args.delivery).resolve(), args.where, args.by, today)
+    except DeliveryError as exc:
+        print(f"FEL: {exc}", file=sys.stderr)
+        return 1
+    e = res["entry"]
+    print(f"Publiceringen av utgåva {e['release_id']} ({e['format']}) i {e['where']} "
+          + ("finns redan noterad" if res["state"] == "unchanged" else "är noterad") + f" i {res['file']}.")
     return 0
 
 
@@ -315,6 +431,13 @@ def cmd_verify_quotes(args) -> int:
     except ValueError as exc:
         print(f"FEL: {exc}", file=sys.stderr)
         return 1
+    if args.record_hashes:
+        from .quotes import record_hashes
+        added = record_hashes(pkg.root, rep)
+        for sid in added:
+            rep["sources"][sid]["hash_state"] = "same"
+        if added and not args.json:
+            print(f"content_hash infört i sources.yaml för: {', '.join(added)}")
     n = rep["counts"]
     failed = n.get("not_found", 0) + n.get("found_ignoring_case", 0) + len(rep["changed_sources"])
     missing = n.get("no_snapshot", 0)
@@ -327,6 +450,25 @@ def cmd_verify_quotes(args) -> int:
             print("Källor utan textkopia räknas som fel. Lägg kopian i snapshots/<käll-id>.txt eller kör med --allow-missing.")
         print("Alla citat som kunde kontrolleras finns i källan." if rep["ok"] else "Kontrollen av citaten gick inte igenom.")
     return 0 if rep["ok"] else 1
+
+
+def cmd_snapshot(args) -> int:
+    from .snapshot import SnapshotError, take_snapshot
+    root = find_package_root(Path(args.package) if args.package else None)
+    try:
+        res = take_snapshot(root, args.source_id, args.url, force=args.force, file=Path(args.file).resolve() if args.file else None)
+    except SnapshotError as exc:
+        print(f"FEL: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=1))
+        return 0
+    state = {"written": "sparad", "unchanged": "oförändrad", "kept": "finns redan (lämnad orörd, använd --force)"}[res["state"]]
+    print(f"{res['source_id']}: {res['url']} ({res['content_type']}) -> {res['snapshot']}, {res['chars']} tecken, {state}")
+    print(f"  content_hash: {res['content_hash']}")
+    if res["state"] != "kept":
+        print("Läs textkopian och citera ur den. Lägg in content_hash i sources.yaml när källan är registrerad.")
+    return 0
 
 
 def cmd_new(args) -> int:
@@ -348,6 +490,8 @@ def cmd_new(args) -> int:
               f"({src['path']}{' @ ' + src['ref'] if src.get('ref') else ''}{' ' + src['commit'][:10] if src.get('commit') else ''}).")
         if res["kept"]:
             print(f"Befintliga filer lämnades orörda: {', '.join(res['kept'])}")
+        if res.get("note"):
+            print(res["note"])
     return 3 if res["state"] == "exists" else 0
 
 
@@ -366,6 +510,10 @@ def cmd_connect(args) -> int:
     pkg = load_package(find_package_root(Path(args.package) if args.package else None))
     res = connect_mcp(pkg.root, f"kp-{pkg.id}") if args.what == "mcp" else connect_review_web(pkg.root)
     print(json.dumps({"package": str(pkg.root), "what": args.what, **res}, ensure_ascii=False, indent=1))
+    if res["readme"] == "edited":
+        print(f"README: avsnittet kp:{args.what} är ändrat för hand och lämnas som det är. Motorn har en nyare text; "
+              "jämför och för in den själv om den behövs (ta bort avsnittet och kör kommandot igen för att få den).",
+              file=sys.stderr)
     return 0
 
 
@@ -418,6 +566,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--query", default="", help="Sökfråga att prova")
     s.add_argument("--name", help="Serverns namn i .mcp.json (standard: kp-<paket-id>)")
     s.set_defaults(func=cmd_mcp_check)
+    s = sub.add_parser("mcp-http", parents=[common], help="Starta MCP-servern över HTTP för en fjärrtjänst (ett eller flera paket)")
+    s.add_argument("--export", action="append", help="Exportfil; kan anges flera gånger")
+    s.add_argument("--export-dir", help="Mapp med <paket-id>/knowledge-export.json för varje paket")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8000)
+    s.set_defaults(func=cmd_mcp_http)
     s = sub.add_parser("review-web", parents=[mcp_common], help="Starta granskningswebben lokalt för paketet")
     s.add_argument("--port", type=int, default=8765)
     s.add_argument("--site", help="Skriv i stället en statisk webbplats (app + export.json) till denna mapp")
@@ -438,8 +592,17 @@ def build_parser() -> argparse.ArgumentParser:
                        help="Kontrollera att citaten finns i lokala textkopior av källorna (snapshots/<käll-id>.txt)")
     s.add_argument("--source", help="Bara denna källa")
     s.add_argument("--allow-missing", action="store_true", help="Källor utan textkopia räknas inte som fel")
+    s.add_argument("--record-hashes", action="store_true", help="För in content_hash i sources.yaml där den saknas")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_verify_quotes)
+
+    s = sub.add_parser("snapshot", parents=[common], help="Hämta en källas text (HTML eller PDF) till snapshots/<käll-id>.txt")
+    s.add_argument("source_id")
+    s.add_argument("--url", help="Adress (standard: källans url i sources.yaml)")
+    s.add_argument("--file", help="En lokal fil (PDF, HTML eller text) i stället för en adress")
+    s.add_argument("--force", action="store_true", help="Skriv över en befintlig textkopia")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_snapshot)
 
     s = sub.add_parser("new", help="Skapa ett paket från mallen (rör inget som redan finns)")
     s.add_argument("target")
@@ -456,6 +619,41 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("key", nargs="?")
     s.add_argument("value", nargs="?")
     s.set_defaults(func=cmd_config)
+
+    s = sub.add_parser("progress", parents=[common], help="Läget från idé till publicerad leverans, och nästa steg")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_progress)
+
+    s = sub.add_parser("topic-skill", parents=[common], help="Skriv ut ämnesskillen för paketet (för .claude/skills/<id>/SKILL.md)")
+    s.add_argument("--target", choices=["package", "plugin", "copilot", "remote"], default="package")
+    s.set_defaults(func=cmd_topic_skill)
+
+    s = sub.add_parser("package", parents=[common], help="Bygg och kontrollera en leverans av den aktuella utgåvan")
+    s.add_argument("format", choices=["copilot", "claude-plugin", "remote-mcp"])
+    s.add_argument("--out", help="Mapp för leveranserna (standard: <paket>/dist/leveranser/<utgåva>)")
+    s.add_argument("--require-reviewed", action="store_true", help="Bygg bara om alla uppgifter är granskade och godkända")
+    s.add_argument("--runner", choices=["uvx", "kp"], default="uvx", help="claude-plugin: hur MCP-servern startas hos användaren")
+    s.add_argument("--engine-source", help="Var motorn hämtas (pip/uv-källa). Standard: knowledge-kit-taggen för den här versionen")
+    s.add_argument("--mcp-url", help="claude-plugin: använd en fjärr-MCP på denna adress i stället för en lokal server")
+    s.add_argument("--token-env", help="claude-plugin med --mcp-url: miljövariabeln med token")
+    s.add_argument("--url", help="remote-mcp: tjänstens adress, för anslutningsfilerna")
+    s.add_argument("--no-run", action="store_true", help="Kontrollera filerna men starta inte MCP-servern")
+    s.add_argument("--docker", action="store_true", help="remote-mcp: bygg och provkör också containern")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_package)
+
+    s = sub.add_parser("check-delivery", help="Kontrollera en byggd leverans igen (till exempel före publicering)")
+    s.add_argument("delivery", help="Leveransens mapp, med leverans.json")
+    s.add_argument("--no-run", action="store_true")
+    s.add_argument("--docker", action="store_true")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_check_delivery)
+
+    s = sub.add_parser("record-publication", parents=[common], help="Notera i paketet att en kontrollerad leverans har publicerats")
+    s.add_argument("delivery")
+    s.add_argument("--where", required=True, help="Var den publicerades, t.ex. en repo-adress eller en tjänsts URL")
+    s.add_argument("--by", help="Vem som publicerade")
+    s.set_defaults(func=cmd_record_publication)
 
     s = sub.add_parser("connect", parents=[common], help="Dokumentera MCP- eller granskningskopplingen i paketet (README, .gitignore)")
     s.add_argument("what", choices=["mcp", "review-web"])

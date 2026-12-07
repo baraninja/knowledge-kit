@@ -92,6 +92,8 @@ def verify_quotes(pkg: Package, only_source: str | None = None) -> dict[str, Any
     sources = pkg.source_index()
     texts: dict[str, str | None] = {}
     source_report: dict[str, dict[str, Any]] = {}
+    from .snapshot import read_log
+    fetch_log = read_log(pkg.root)
     for sid, s in sorted(sources.items()):
         if only_source and sid != only_source:
             continue
@@ -102,6 +104,8 @@ def verify_quotes(pkg: Package, only_source: str | None = None) -> dict[str, Any
             texts[sid] = text
             h = content_hash(text)
             entry["content_hash"] = h
+            fetched = fetch_log.get(sid)
+            entry["fetched"] = bool(fetched) and fetched.get("content_hash") == h
             if s.get("content_hash"):
                 entry["hash_state"] = "same" if s["content_hash"] == h else "changed"
             else:
@@ -124,7 +128,33 @@ def verify_quotes(pkg: Package, only_source: str | None = None) -> dict[str, Any
     for c in citations:
         counts[c["result"]] = counts.get(c["result"], 0) + 1
     return {"sources": source_report, "citations": citations, "counts": counts,
+            "not_fetched": [sid for sid, e in source_report.items() if e["exists"] and not e.get("fetched")],
             "changed_sources": [sid for sid, e in source_report.items() if e.get("hash_state") == "changed"]}
+
+
+def record_hashes(root, report: dict[str, Any]) -> list[str]:
+    """Add content_hash to each source in sources.yaml that has a snapshot but no recorded hash.
+    A text edit right after the source's `- id:` line, so comments and layout stay as they are.
+    A hash that is recorded and differs is never replaced: that source has changed and must be checked."""
+    import re
+    from pathlib import Path
+
+    path = Path(root) / "sources.yaml"
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    added = []
+    for sid, e in report["sources"].items():
+        if e.get("hash_state") != "not_recorded":
+            continue
+        for i, ln in enumerate(lines):
+            m = re.match(r"^(\s*)-(\s+)id:\s*['\"]?" + re.escape(sid) + r"['\"]?\s*$", ln.rstrip("\n"))
+            if m:
+                indent = m.group(1) + " " + m.group(2)
+                lines.insert(i + 1, f"{indent}content_hash: {e['content_hash']}\n")
+                added.append(sid)
+                break
+    if added:
+        path.write_text("".join(lines), encoding="utf-8", newline="\n")
+    return added
 
 
 def render(report: dict[str, Any]) -> str:
@@ -135,7 +165,8 @@ def render(report: dict[str, Any]) -> str:
             continue
         state = {"same": "oförändrad sedan källan lästes", "changed": "ÄNDRAD sedan källan lästes – kontrollera uppgifterna igen",
                  "not_recorded": f"content_hash saknas i sources.yaml – lägg till: content_hash: {e['content_hash']}"}[e["hash_state"]]
-        lines.append(f"- {sid}: {e['snapshot']}, {state}")
+        lines.append(f"- {sid}: {e['snapshot']}, {state}"
+                     + ("" if e.get("fetched") else " (inte hämtad med kp snapshot – kontrollera att det är källans egen text)"))
     bad = [c for c in report["citations"] if c["result"] in ("not_found", "found_ignoring_case")]
     for c in bad:
         what = "hittades inte" if c["result"] == "not_found" else "hittades bara om skillnad i stora och små bokstäver ignoreras"

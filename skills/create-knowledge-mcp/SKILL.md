@@ -66,7 +66,9 @@ Redovisa följande för användaren:
   själv utan att användaren ber om det.
 - **En ny utgåva.** Efter en ändring räcker det att köra `kp build -C P`. Servern läser den nya exporten
   vid nästa anrop, utan omstart.
-- Att servern är skrivskyddad, körs lokalt och inte är publicerad.
+- Att servern är skrivskyddad, körs lokalt och inte är publicerad. Ska andra använda den, som ett
+  Claude Code-plugin eller en fjärrtjänst, görs det med `/distribute-knowledge-package P`.
+- Nästa steg enligt `kp progress -C P`.
 
 ## Om kommandot körs igen
 

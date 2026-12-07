@@ -5,6 +5,7 @@ overwritten and nothing is added twice.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -41,7 +42,7 @@ def write_config(key: str, value: str) -> dict[str, Any]:
     cfg = read_config()
     cfg[key] = value
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
-    CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     return cfg
 
 
@@ -91,7 +92,14 @@ def _snapshot(template: Path, ref: str | None, into: Path) -> dict[str, Any]:
                               capture_output=True, check=True).stdout
         with tarfile.open(fileobj=BytesIO(data)) as tar:
             tar.extractall(into, filter="data")
-        return {"path": str(template), "ref": ref, "commit": commit}
+        out = {"path": str(template), "ref": ref, "commit": commit}
+        try:  # newer, untagged template commits are not used by default: say so, so a tester can pass --ref HEAD
+            ahead = int(_git(template, "rev-list", "--count", f"{commit}..HEAD"))
+        except (subprocess.CalledProcessError, ValueError):
+            ahead = 0
+        if ahead:
+            out["_newer_commits"] = ahead
+        return out
     if ref:
         raise ValueError(f"{template} är inget git-repo, så mallversionen {ref!r} kan inte väljas")
     shutil.copytree(template, into, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*EXCLUDE_ANYWHERE))
@@ -118,6 +126,7 @@ def new_package(target: Path, template: Path, ref: str | None = None, fields: di
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp)
         source = _snapshot(template, ref, src)
+        newer = source.pop("_newer_commits", 0)
         version = (src / "TEMPLATE_VERSION").read_text(encoding="utf-8").strip() if (src / "TEMPLATE_VERSION").exists() else None
         copied, kept = [], []
         for path in sorted(src.rglob("*")):
@@ -141,7 +150,7 @@ def new_package(target: Path, template: Path, ref: str | None = None, fields: di
                 id_match = re.search(r"^id:\s*(\S+)", manifest_text, re.M)
                 values = {"id": fields.get("id") or (id_match.group(1) if id_match else target.name),
                           "title": fields.get("title") or target.name}
-                readme.write_text(_render_readme((src / PACKAGE_README).read_text(encoding="utf-8"), values), encoding="utf-8")
+                readme.write_text(_render_readme((src / PACKAGE_README).read_text(encoding="utf-8"), values), encoding="utf-8", newline="\n")
                 copied.append("README.md")
             else:
                 kept.append("README.md")
@@ -154,25 +163,55 @@ def new_package(target: Path, template: Path, ref: str | None = None, fields: di
     if "template_source:" not in text:
         text = text.rstrip("\n") + "\ntemplate_source:\n" + "".join(
             f"  {k}: {json.dumps(v, ensure_ascii=False)}\n" for k, v in source.items() if v)
-    manifest.write_text(text, encoding="utf-8")
-    return {"state": "created", "target": str(target), "template_version": version, "template_source": source,
-            "copied": copied, "kept": kept}
+    manifest.write_text(text, encoding="utf-8", newline="\n")
+    res = {"state": "created", "target": str(target), "template_version": version, "template_source": source,
+           "copied": copied, "kept": kept}
+    if newer:
+        res["note"] = (f"Mallen har {newer} commit(s) efter {source['ref']} som inte är med. "
+                       "Vill du prova dem anger du --ref HEAD (mallversion=HEAD i skillen).")
+    return res
 
 
 # --- connect ------------------------------------------------------------------------------------
 
+def _body_hash(body: str) -> str:
+    return hashlib.sha256(body.strip().encode("utf-8")).hexdigest()[:16]
+
+
 def _section(name: str, body: str) -> str:
-    return f"<!-- kp:{name} -->\n{body.strip()}\n<!-- /kp:{name} -->\n"
+    # The hash of the text as kp wrote it: a section whose text still has that hash is not edited, and a
+    # later engine may replace it with its own newer text.
+    return f"<!-- kp:{name} sha256={_body_hash(body)} -->\n{body.strip()}\n<!-- /kp:{name} -->\n"
 
 
-def ensure_readme_section(root: Path, name: str, body: str) -> str:
-    """Add a marked section to README.md once. An existing section is left as it is, edits included."""
+def section_pattern(name: str) -> re.Pattern[str]:
+    return re.compile(rf"<!-- kp:{re.escape(name)}(?: sha256=(?P<hash>[0-9a-f]+))? -->\n(?P<body>.*?)\n?<!-- /kp:{re.escape(name)} -->\n?",
+                      re.S)
+
+
+def ensure_readme_section(root: Path, name: str, body: str, previous: tuple[str, ...] = ()) -> str:
+    """Add a marked section to README.md, or bring it up to date.
+
+    added      there was no section
+    unchanged  the section already has this text
+    updated    the section had a text kp wrote (this or an earlier engine) and nobody had edited it
+    edited     the section has been edited by hand: it is left as it is
+    """
     readme = root / "README.md"
     text = readme.read_text(encoding="utf-8") if readme.exists() else ""
-    if f"<!-- kp:{name} -->" in text:
+    m = section_pattern(name).search(text)
+    if not m:
+        readme.write_text(text.rstrip("\n") + ("\n\n" if text else "") + _section(name, body), encoding="utf-8",
+                          newline="\n")
+        return "added"
+    current = m.group("body").strip()
+    if current == body.strip() and m.group("hash"):
         return "unchanged"
-    readme.write_text(text.rstrip("\n") + ("\n\n" if text else "") + _section(name, body), encoding="utf-8")
-    return "added"
+    untouched = (m.group("hash") == _body_hash(current)) or current in {p.strip() for p in (body, *previous)}
+    if not untouched:
+        return "edited"
+    readme.write_text(text[:m.start()] + _section(name, body) + text[m.end():], encoding="utf-8", newline="\n")
+    return "updated"
 
 
 def ensure_gitignore(root: Path, line: str) -> str:
@@ -180,7 +219,7 @@ def ensure_gitignore(root: Path, line: str) -> str:
     lines = gi.read_text(encoding="utf-8").splitlines() if gi.exists() else []
     if line in lines:
         return "unchanged"
-    gi.write_text("\n".join([*lines, line]) + "\n", encoding="utf-8")
+    gi.write_text("\n".join([*lines, line]) + "\n", encoding="utf-8", newline="\n")
     return "added"
 
 
@@ -199,6 +238,15 @@ kp mcp-check --query "…"      # provkör servern med riktiga MCP-anrop
 Verktyg: `get_package_info`, `search_facts`, `get_fact`, `get_source`.
 """
 
+# The MCP section as earlier engines wrote it (0.1.1), so that kp connect can replace it if nobody has edited it.
+MCP_SECTION_PREVIOUS = (
+    "## MCP-server\n\nPaketet har en skrivskyddad MCP-server som läser `dist/knowledge-export.json`. Klientkonfigurationen\n"
+    "ligger i `.mcp.json` (servern `{name}`). Starta Claude Code i den här mappen och godkänn servern, eller\n"
+    "se `/mcp`. När du har ändrat något kör du `kp build`. Servern läser då den nya exporten vid nästa anrop.\n\n"
+    "```sh\nkp mcp-check --query \"…\"      # provkör servern med riktiga MCP-anrop\n```\n\n"
+    "Verktyg: `get_package_info`, `search_facts`, `get_fact`, `get_source`.\n",
+)
+
 REVIEW_SECTION = """## Granskning
 
 ```sh
@@ -214,7 +262,8 @@ checkas inte in, men det gör posterna i `reviews/`.
 
 
 def connect_mcp(root: Path, name: str) -> dict[str, str]:
-    return {"readme": ensure_readme_section(root, "mcp", MCP_SECTION.format(name=name)),
+    return {"readme": ensure_readme_section(root, "mcp", MCP_SECTION.format(name=name),
+                                            tuple(p.format(name=name) for p in MCP_SECTION_PREVIOUS)),
             "gitignore": ensure_gitignore(root, "dist/")}
 
 

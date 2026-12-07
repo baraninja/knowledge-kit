@@ -34,7 +34,7 @@ Beskrivningen finns i `engine/docs/review-web.md` i knowledge-kit. Publik vägle
    ```sh
    kp review-web -C P --check
    ```
-   Kommandot startar webben en kort stund på en ledig port, hämtar sidan och `export.json`, jämför
+   Kommandot tar några sekunder och avslutas av sig självt. Det startar webben på en ledig port, hämtar sidan och `export.json`, jämför
    utgåve-ID:t med exporten och stänger sedan. Resultatet ska vara `"ok": true`.
 
 4. **Starta webben för användaren**, men bara om användaren har bett om att få granska nu, och bara i
@@ -47,6 +47,22 @@ Beskrivningen finns i `engine/docs/review-web.md` i knowledge-kit. Publik vägle
    `P/dist/knowledge-export.json`. I en körning utan gränssnitt (`claude -p`), eller när du kör skillen
    som en del av ett större uppdrag, startar du inte servern. Ge i stället kommandot till användaren.
    Annars väntar körningen på servern.
+
+## Föra in en granskning
+
+Ber användaren om att föra in en sakkunnigs granskning, eller visar `kp progress -C P` att en
+granskningsfil (`granskning-*.json`) i paketmappen inte är införd, gör du så här:
+
+1. `kp review import <fil> -C P`: en torrkörning. Visa vad som förs in, vad som redan finns och vad som
+   gäller en äldre version av en uppgift. Visa också **granskarens namn** ur filen och be användaren
+   bekräfta att det är den sakkunniga som har granskat. Står det något annat, till exempel att det är en
+   test, säger du det tydligt innan något förs in.
+2. Kör samma kommando med `--apply` först när användaren har sagt ja, och sedan `kp build -C P`.
+3. Visa `kp progress -C P`. Uppgifter som markerats **Fel** eller **Oklart** rättas med
+   `/create-knowledge-package P` och granskas sedan igen. När alla är godkända kan paketet levereras med
+   `/distribute-knowledge-package P`.
+
+Du skriver aldrig själv i `reviews/` och hittar aldrig på en bedömning.
 
 ## Redovisa
 
@@ -69,6 +85,7 @@ Redovisa följande för användaren:
   flaggas den för ny granskning. En upprepad import ändrar ingenting.
 - **Senare publicering.** `kp review-web -C P --site <mapp>` skriver en statisk kopia med appen och
   `export.json`. Publicera ingenting utan att användaren ber om det.
+- Nästa steg enligt `kp progress -C P`.
 
 ## Om kommandot körs igen
 

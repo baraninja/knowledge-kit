@@ -135,11 +135,26 @@ def questions(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
     for i, q in enumerate((manifest.get("coverage") or {}).get("questions") or [], start=1):
         if isinstance(q, str):
-            out.append({"id": f"q{i}", "text": q, "answered_by": [], "open": [], "linked": False})
+            out.append({"id": f"q{i}", "text": q, "answered_by": [], "open": [], "linked": False,
+                        "open_as_answer": False})
         else:
             out.append({"id": q["id"], "text": q["text"], "answered_by": list(q.get("answered_by") or []),
-                        "open": list(q.get("open") or []), "linked": True})
+                        "open": list(q.get("open") or []), "linked": True,
+                        "open_as_answer": bool(q.get("open_as_answer"))})
     return out
+
+
+def question_state(q: dict[str, Any], open_status: dict[str, str]) -> str:
+    """answered, partly, unanswered or not_linked. An open question that is still open stands in the way
+    of an answer, unless the question says that the open questions are its answer (open_as_answer)."""
+    if not q["linked"]:
+        return "not_linked"
+    opens = [o for o in q["open"] if o in open_status]
+    if q.get("open_as_answer"):
+        return "answered" if opens or q["answered_by"] else "unanswered"
+    if q["answered_by"] and not any(open_status[o] == "open" for o in opens):
+        return "answered"
+    return "partly" if q["answered_by"] or opens else "unanswered"
 
 
 LABELS: dict[str, dict[str, dict[str, str]]] = {

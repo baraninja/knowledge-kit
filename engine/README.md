@@ -18,7 +18,11 @@ kp --help
 | `export.py` | Den versionsmärkta exporten (`knowledge-package-export` 1.0), med frågorna kopplade till svaren |
 | `query.py` | Sökningen och verifieringsvyn, gemensam för MCP-servern och `kp search` |
 | `quotes.py` | `kp verify-quotes`: citaten mot textkopior av källorna, och hashen av texten |
-| `mcp_setup.py` | Posten i `.mcp.json` och provkörningen med riktiga MCP-anrop |
+| `mcp_setup.py` | Posten i `.mcp.json` och provkörningen med riktiga MCP-anrop, över stdio och HTTP |
+| `http_server.py` | `kp mcp-http`: MCP över streamable HTTP för en eller flera exporter, med token och `/healthz` |
+| `topic_skill.py` | Ämnesskillen, med samma svarsregler i paketet, i pluginet, i Copilot och vid fjärr-MCP |
+| `distribute.py` | `kp package`: leveranserna, deras kontroller och publiceringsposterna |
+| `progress.py` | `kp progress`: stegen från idé till publicerad leverans, och nästa steg |
 | `schemas/` | JSON-scheman för schemaversion 1.0 |
 
 `tests/vectors/recheck.json` innehåller testfall för datumreglerna. Testerna i både Python och

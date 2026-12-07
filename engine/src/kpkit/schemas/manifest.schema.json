@@ -110,7 +110,11 @@
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9-]*$"
                     },
-                    "description": "Open questions that answer it, or that stand in the way of an answer."
+                    "description": "Open questions that stand in the way of an answer, or, with open_as_answer, that are the answer."
+                  },
+                  "open_as_answer": {
+                    "type": "boolean",
+                    "description": "The open questions are the answer (for example: what must be found out before going on). The question then counts as answered when it has open questions, whether or not they are still open."
                   }
                 }
               }
@@ -245,6 +249,38 @@
         },
         "commit": {
           "type": "string"
+        }
+      }
+    },
+    "distribution": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional: how deliveries present the package (kp package).",
+      "properties": {
+        "publisher": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Organisation shown as author of the plugin and owner of the catalogue. Defaults to owner."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "The topic skill's description; replaces the generated one."
+        },
+        "when_to_use": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Words and questions that should make a client pick the topic skill."
+        },
+        "homepage": {
+          "type": "string",
+          "format": "uri"
+        },
+        "license": {
+          "type": "string",
+          "minLength": 1,
+          "description": "SPDX licence of the package content, for the plugin."
         }
       }
     }

@@ -1,0 +1,238 @@
+"""The topic skill: answer rules for one knowledge package, rendered for each place it is used.
+
+One text, so the rules are the same in the package's own `.claude/skills/<id>/`, in a Claude Code plugin,
+in a Copilot skill ZIP and next to a remote MCP server. Only the part on how to find the facts differs:
+
+package   in the package folder, with the MCP server `kp-<id>` or the `kp` command
+plugin    in a Claude Code plugin, with the plugin's MCP server and the bundled data as fallback
+copilot   in Microsoft 365 Copilot, with the bundled reference files only (no MCP, no scripts)
+remote    in any client connected to a remote MCP server
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+TARGETS = ("package", "plugin", "copilot", "remote")
+# Microsoft 365 Copilot: 1–64 lowercase letters, digits and single hyphens; description 1–1024 characters;
+# instructions under 20 000 characters. Claude Code accepts the same.
+NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+MAX_DESCRIPTION = 1024
+MAX_SKILL_CHARS = 20000
+
+
+def skill_name(package_id: str) -> str:
+    name = re.sub(r"-{2,}", "-", re.sub(r"[^a-z0-9-]", "-", package_id.lower())).strip("-")[:64].strip("-")
+    return name or "kunskapspaket"
+
+
+MCP_TOOLS = ("get_package_info", "search_facts", "get_fact", "get_source")
+
+
+def mcp_tools(server: str) -> str:
+    """The package's read-only MCP tools, for allowed-tools, so that they need no approval of their own."""
+    return " ".join(f"mcp__{server}__{t}" for t in MCP_TOOLS)
+
+
+def _q(value: str) -> str:
+    """A double-quoted YAML scalar (JSON strings are valid YAML)."""
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _questions(manifest: dict[str, Any]) -> list[str]:
+    out = []
+    for q in (manifest.get("coverage") or {}).get("questions") or []:
+        out.append(q if isinstance(q, str) else q.get("text", ""))
+    return [q for q in out if q]
+
+
+def _out_of_scope(manifest: dict[str, Any]) -> list[str]:
+    cov = manifest.get("coverage") or {}
+    lines = []
+    for item in cov.get("out_of_scope") or []:
+        if isinstance(item, str):
+            lines.append(item)
+            continue
+        text = item.get("topic") or item.get("text") or item.get("what") or ""
+        ref = item.get("refer_to")
+        if isinstance(ref, dict):
+            ref = " ".join(x for x in (ref.get("name"), ref.get("url")) if x)
+        lines.append(f"{text} – hänvisa till {ref}" if ref else text)
+    for ref in cov.get("refer_to") or []:
+        if isinstance(ref, dict):
+            ref = " ".join(x for x in (ref.get("name"), ref.get("url"), ref.get("for")) if x)
+        lines.append(f"Hänvisa i övrigt till {ref}")
+    return [x for x in lines if x]
+
+
+def description(manifest: dict[str, Any], target: str) -> str:
+    dist = manifest.get("distribution") or {}
+    def lower_first(a: str) -> str:  # "Den som …" reads as "den som …" after "för"; keep acronyms such as "HR"
+        a = a.strip().rstrip(".")
+        return a[0].lower() + a[1:] if len(a) > 1 and a[1].islower() else a
+    audience = ", ".join(lower_first(a) for a in manifest.get("audience") or [])
+    text = dist.get("description") or (
+        f"{manifest['title']}. Källbelagd vägledning för {audience}. Svarar med uppgifts-ID och källor ur "
+        f"kunskapspaketet {manifest['id']} och hänvisar vidare när underlaget inte räcker.")
+    if target == "copilot":  # Copilot has no when_to_use: the description alone decides when the skill is used
+        text = f"{text} Använd vid frågor om: {when_to_use(manifest)}"
+    return text[:MAX_DESCRIPTION]
+
+
+def when_to_use(manifest: dict[str, Any]) -> str:
+    dist = manifest.get("distribution") or {}
+    if dist.get("when_to_use"):
+        return dist["when_to_use"]
+    words = [manifest["title"], *(t if isinstance(t, str) else t.get("label") or t.get("id", "") for t in manifest.get("topics") or [])]
+    words += [q.rstrip("?") for q in _questions(manifest)[:5]]
+    return "; ".join(w for w in words if w)
+
+
+def _find_section(target: str, pid: str) -> str:
+    if target == "package":
+        return f"""## Så här hittar du uppgifterna
+
+Om MCP-servern `kp-{pid}` är ansluten använder du `search_facts`, `get_fact` och `get_source`.
+Annars använder du kommandoraden:
+
+```sh
+kp search "<sökord>" -C "${{CLAUDE_SKILL_DIR}}/../../.."      # lägg till --json för alla fält
+kp show <uppgifts-id> -C "${{CLAUDE_SKILL_DIR}}/../../.."
+kp status -C "${{CLAUDE_SKILL_DIR}}/../../.."                  # täckning, öppna frågor, källkonflikter
+```
+
+Om du inte får några träffar söker du igen med andra ord. Använd paketets egna begrepp och ämnena i
+`kp status`."""
+    if target == "plugin":
+        return f"""## Så här hittar du uppgifterna
+
+Använd MCP-servern `kp-{pid}` som följer med pluginet: `get_package_info` för täckningen,
+`search_facts` för att hitta uppgifter, `get_fact` för en uppgift med källhänvisningar och granskning och
+`get_source` för en källa. Servern räknar ut granskningsdatum mot dagens datum.
+
+Går servern inte att nå läser du i stället `${{CLAUDE_PLUGIN_ROOT}}/data/kunskap.md`, som har samma
+uppgifter, källor och status som utgåvan nedan. Säg då att granskningsdatumen inte har kontrollerats
+mot dagens datum.
+
+Om du inte får några träffar söker du igen med andra ord och paketets egna begrepp."""
+    if target == "remote":
+        return f"""## Så här hittar du uppgifterna
+
+Använd MCP-servern för paketet `{pid}`: `get_package_info` för täckningen, `search_facts` för att hitta
+uppgifter, `get_fact` för en uppgift med källhänvisningar och granskning och `get_source` för en källa.
+Kontrollera att `release_id` i svaren är samma utgåva som nedan. Är den en annan har tjänsten fått en
+nyare utgåva: lita på serverns svar och nämn utgåvan.
+
+Om du inte får några träffar söker du igen med andra ord och paketets egna begrepp."""
+    return """## Så här hittar du uppgifterna
+
+Allt underlag finns i filerna som följer med den här skillen. Läs dem innan du svarar:
+
+- `references/kunskap.md`: alla uppgifter, ordnade efter ämne, med uppgifts-ID, påstående, status,
+  granskningsdatum och källhänvisningar med exakt plats och citat. Läs den vid varje fråga i ämnet.
+- `references/kallor.md`: källregistret med utgivare, titel, länk och utgåva.
+- `references/oppna-fragor.md`: öppna frågor och källkonflikter.
+- `references/knowledge-export.json`: samma utgåva i maskinläsbar form. Använd den bara om du behöver
+  ett fält som saknas i Markdown-filerna.
+
+Leta efter uppgifter med andra ord och synonymer om de första inte ger träff. Granskningsdatumen är inte
+kontrollerade mot dagens datum: jämför själv `Granskas senast` med dagens datum."""
+
+
+ANSWER_RULES = """## Så här svarar du
+
+1. **Varje påstående har ett uppgifts-ID.** Skriv bara det som står i paketets uppgifter, och ange
+   uppgifts-ID och källa (utgivare, titel, exakt plats och länk) för varje påstående. Ett påstående som
+   inte kommer ur en uppgift, till exempel en egen slutsats eller ett råd, markerar du med
+   **(utanför paketet)** direkt efter meningen.
+2. **Återge villkor som de står.** Villkor, undantag, gränser och belopp återger du så som uppgiften
+   uttrycker dem, gärna ordagrant. Sammanfatta inte bort ett villkor och gör inte en regel enklare än den
+   är. Gäller ett krav bara i vissa fall, säg vilka.
+3. **Population och sammanhang.** Säg vilken population, period och vilket sammanhang uppgiften gäller
+   för, när uppgiften anger det.
+4. **Status.** Säg vilken status uppgiften har. Är den bara kontrollerad av en AI-agent och inte granskad
+   av en människa, säger du det.
+   - `needs_rereview`: uppgiften har ändrats sedan granskningen.
+   - `needs_recheck` eller ett passerat granskningsdatum: uppgiften ska kontrolleras mot källan igen. Det
+     betyder inte att uppgiften har slutat gälla.
+   - `basis: synthesis`: uppgiften sammanställer flera källhänvisningar. Säg det, och nämn källorna.
+   - `observed_on`: uppgiften beskriver läget en viss dag. Ange datumet.
+5. **Öppna frågor och källkonflikter.** Om uppgiften har en öppen fråga eller en källkonflikt nämner du
+   den. Är frågan en sådan som de öppna frågorna besvarar, till exempel vad som behöver tas reda på,
+   återger du de öppna frågorna som svaret.
+6. **Om underlaget inte räcker** säger du det tydligt. Det gäller när det inte finns några träffar,
+   när frågan ligger utanför täckningen eller när uppgiften saknar stöd i källan. Hänvisa då vidare
+   enligt paketets avgränsning ovan. Fyll inte i med allmän kunskap som om den kom från paketet.
+7. **Kontrollera innan du svarar.** Gå igenom svaret mening för mening: har varje mening ett uppgifts-ID
+   eller markeringen (utanför paketet)? Är varje villkor lika snävt eller brett som i uppgiften?
+8. Svara på användarens språk. Nämn utgåvan när du hänvisar till underlaget som helhet."""
+
+
+def release_line(release: dict[str, Any] | None) -> str:
+    if not release:
+        return ""
+    r = release["review"]
+    level = {"reviewed": "Alla uppgifter är granskade och godkända av en människa.",
+             "partly_reviewed": f"TESTUTGÅVA: {r['human_approved']} av {r['facts']} uppgifter är granskade och godkända "
+                                "av en människa. Övriga är bara kontrollerade av en AI-agent. Säg i varje svar om "
+                                "uppgifterna du använder är granskade.",
+             "unreviewed": "TESTUTGÅVA: ingen uppgift är ännu granskad av en människa. Säg det i varje svar."}[r["level"]]
+    return (f"\n**Utgåva {release['release_id']}** av paketet `{release['package_id']}`, byggd "
+            f"{release['built_at'][:10]}. {level}\n")
+
+
+def render(manifest: dict[str, Any], target: str, release: dict[str, Any] | None = None) -> str:
+    if target not in TARGETS:
+        raise ValueError(f"okänt mål {target!r}")
+    pid = manifest["id"]
+    front = ["---", f"name: {_q(skill_name(pid))}", f"description: {_q(description(manifest, target))}"]
+    if target != "copilot":
+        front.append(f"when_to_use: {_q(when_to_use(manifest))}")
+    if target == "package":
+        front.append(f"allowed-tools: Bash(kp *) Read {mcp_tools(f'kp-{pid}')}")
+    elif target == "plugin":  # a plugin's MCP tools are named after the plugin and the server
+        front.append(f"allowed-tools: Read {mcp_tools(f'plugin_{skill_name(pid)}_kp-{pid}')}")
+    front.append("---")
+    questions = "\n".join(f"- {q}" for q in _questions(manifest)) or "- (inga frågor angivna)"
+    oos = "\n".join(f"- {x}" for x in _out_of_scope(manifest)) or "- (ingen avgränsning angiven)"
+    where = "kunskapspaketet i den här mappen" if target == "package" else f"kunskapspaketet `{pid}`"
+    body = f"""
+# {manifest['title']}
+
+Du vägleder i ämnet **{manifest['title']}** med {where} som enda underlag.
+{manifest['purpose'].strip()}
+{release_line(release)}
+Paketet kan besvara:
+{questions}
+
+Utanför täckningen:
+{oos}
+
+{_find_section(target, pid)}
+
+{ANSWER_RULES}
+"""
+    return "\n".join(front) + "\n" + body
+
+
+def check_text(text: str, target: str) -> list[str]:
+    """Problems that would stop the skill from loading, or from being accepted by Copilot."""
+    from .loader import parse_frontmatter
+
+    errors = []
+    try:
+        meta, _ = parse_frontmatter(text, "SKILL.md")
+    except Exception as exc:  # noqa: BLE001
+        return [f"SKILL.md: frontmatter går inte att läsa: {exc}"]
+    name, desc = meta.get("name") or "", meta.get("description") or ""
+    if not NAME_RE.fullmatch(name) or len(name) > 64:
+        errors.append(f"SKILL.md: name {name!r} ska vara 1–64 gemener, siffror och enkla bindestreck")
+    if not 1 <= len(desc) <= MAX_DESCRIPTION:
+        errors.append(f"SKILL.md: description har {len(desc)} tecken (1–{MAX_DESCRIPTION})")
+    if target == "copilot" and len(text) >= MAX_SKILL_CHARS:
+        errors.append(f"SKILL.md: {len(text)} tecken, Copilot kräver under {MAX_SKILL_CHARS}")
+    if "{{" in text:
+        errors.append("SKILL.md: innehåller en oersatt platshållare {{…}}")
+    return errors

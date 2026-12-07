@@ -21,9 +21,17 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: knowledge-kit
+      - name: Mallens branch (samma namn som här om den finns, annars main)
+        id: tpl
+        shell: bash
+        working-directory: .
+        run: |
+          b="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          if git ls-remote --exit-code --heads https://github.com/baraninja/knowledge-package-template.git "$b" >/dev/null; then echo "ref=$b" >> "$GITHUB_OUTPUT"; else echo "ref=main" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v7  # the template, next to the toolkit, for the tests that read it
         with:
           repository: baraninja/knowledge-package-template
+          ref: ${{ steps.tpl.outputs.ref }}
           path: knowledge-package-template
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v10.4.2
@@ -51,9 +59,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: knowledge-kit
+      - name: Mallens branch (samma namn som här om den finns, annars main)
+        id: tpl
+        shell: bash
+        run: |
+          b="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          if git ls-remote --exit-code --heads https://github.com/baraninja/knowledge-package-template.git "$b" >/dev/null; then echo "ref=$b" >> "$GITHUB_OUTPUT"; else echo "ref=main" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v7
         with:
           repository: baraninja/knowledge-package-template
+          ref: ${{ steps.tpl.outputs.ref }}
           path: knowledge-package-template
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v10.4.2
@@ -80,6 +95,11 @@ jobs:
           kp mcp-config -C "$RUNNER_TEMP/exempel" --write
           kp mcp-check -C "$RUNNER_TEMP/exempel" --query påskdagen
           kp review-web -C "$RUNNER_TEMP/exempel" --check
+          kp progress -C "$RUNNER_TEMP/exempel"
+          kp package copilot -C "$RUNNER_TEMP/exempel"
+          kp package claude-plugin -C "$RUNNER_TEMP/exempel" --runner kp
+          kp package remote-mcp -C "$RUNNER_TEMP/exempel"
+          test -f ~/.claude/skills/distribute-knowledge-package/SKILL.md
       - name: Avinstallera (PowerShell)
         if: runner.os == 'Windows'
         shell: pwsh
