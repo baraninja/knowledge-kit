@@ -1,0 +1,171 @@
+"""Progress, deliveries built from one release, their checks, publication records and MCP over HTTP."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import zipfile
+from pathlib import Path
+
+import pytest
+import yaml
+
+from kpkit.cli import main
+from kpkit.distribute import check_delivery, list_deliveries, read_publications
+from kpkit.loader import load_package
+from kpkit.progress import progress
+
+FIXTURE = Path(__file__).parent / "fixtures" / "helgdagar"
+TODAY = "2026-12-07"
+
+
+@pytest.fixture
+def pkg_dir(tmp_path: Path) -> Path:
+    dst = tmp_path / "pkg"
+    shutil.copytree(FIXTURE, dst)
+    return dst
+
+
+def steps(p: Path) -> dict[str, str]:
+    import datetime as dt
+    return {s["id"]: s["state"] for s in progress(load_package(p), dt.date.fromisoformat(TODAY))["steps"]}
+
+
+def delivery(p: Path, fmt: str) -> Path:
+    (d,) = [Path(x["dir"]) for x in list_deliveries(p) if x["format"] == fmt]
+    return d
+
+
+def test_progress_follows_the_package(pkg_dir, capsys):
+    s = steps(pkg_dir)
+    assert s["skapat"] == s["underlag"] == s["fragor"] == s["citat"] == "klart"
+    assert s["utgava"] == s["leverans"] == s["granskning"] == "kvar" and s["publicerad"] == "valfritt"
+    assert main(["progress", "-C", str(pkg_dir), "--today", TODAY]) == 0
+    assert "Nästa steg: Bygg exporten." in capsys.readouterr().out
+    main(["build", "-C", str(pkg_dir), "--today", TODAY])
+    assert steps(pkg_dir)["utgava"] == "klart"
+    (pkg_dir / "facts" / "datum-paskdagen.md").write_text(
+        (pkg_dir / "facts" / "datum-paskdagen.md").read_text(encoding="utf-8").replace("Påskdagen är", "Påskdagen infaller"), encoding="utf-8")
+    assert steps(pkg_dir)["utgava"] == "kvar"  # the export no longer matches the package
+
+
+def test_progress_sees_a_review_file_that_is_not_imported(pkg_dir, capsys):
+    main(["build", "-C", str(pkg_dir), "--today", TODAY])
+    ex = json.loads((pkg_dir / "dist" / "knowledge-export.json").read_text(encoding="utf-8"))
+    f = ex["facts"][0]
+    (pkg_dir / "granskning-test.json").write_text(json.dumps({
+        "format": "knowledge-review-export", "format_version": "1.0", "package_id": ex["package"]["id"],
+        "release_id": ex["release_id"], "reviewer": "Sakkunnig", "exported_at": "2026-12-07T10:00:00Z",
+        "items": [{"fact_id": f["id"], "fingerprint": f["fingerprint"], "verdict": "correct",
+                   "reviewed_at": "2026-12-07T09:00:00Z"}]}), encoding="utf-8")
+    main(["progress", "-C", str(pkg_dir), "--today", TODAY])
+    out = capsys.readouterr().out
+    assert "granskning-test.json har 1 granskningar som inte är införda" in out and "kp review import" in out
+
+
+def test_copilot_zip(pkg_dir):
+    assert main(["package", "copilot", "-C", str(pkg_dir), "--today", TODAY]) == 0
+    d = delivery(pkg_dir, "copilot")
+    rec = json.loads((d / "leverans.json").read_text(encoding="utf-8"))
+    rid = json.loads((pkg_dir / "dist" / "knowledge-export.json").read_text(encoding="utf-8"))["release_id"]
+    assert rec["release"]["release_id"] == rid and rec["release"]["review"]["level"] == "unreviewed"
+    with zipfile.ZipFile(d / rec["artifact"]) as z:
+        names = set(z.namelist())
+        assert {"SKILL.md", "references/kunskap.md", "references/knowledge-export.json"} <= names
+        assert z.read("references/knowledge-export.json") == (pkg_dir / "dist" / "knowledge-export.json").read_bytes()
+        assert f"Utgåva {rid}" in z.read("SKILL.md").decode()
+    assert steps(pkg_dir)["leverans"] == "klart"
+
+
+def test_a_changed_delivery_fails_its_check(pkg_dir):
+    main(["package", "copilot", "-C", str(pkg_dir), "--today", TODAY])
+    d = delivery(pkg_dir, "copilot")
+    zpath = next(d.glob("*.zip"))
+    with zipfile.ZipFile(zpath, "a") as z:
+        z.writestr("references/extra.exe", b"x")
+    res = check_delivery(d)
+    failed = {c["check"] for c in res["checks"] if not c["ok"] and c["level"] == "error"}
+    assert not res["ok"] and "Filerna är oförändrade sedan leveransen byggdes" in failed
+    assert "Bara filtyper som Copilot läser (.md, .json)" in failed
+    assert main(["check-delivery", str(d)]) == 1
+
+
+def test_a_package_that_does_not_validate_gives_no_delivery(pkg_dir):
+    (pkg_dir / "sources.yaml").write_text("[]\n", encoding="utf-8")
+    assert main(["package", "copilot", "-C", str(pkg_dir), "--today", TODAY]) == 1
+    assert not (pkg_dir / "dist" / "leveranser").exists()
+
+
+def test_require_reviewed(pkg_dir):
+    assert main(["package", "copilot", "-C", str(pkg_dir), "--today", TODAY, "--require-reviewed"]) == 1
+
+
+def test_publication_is_recorded_once_and_only_for_a_checked_delivery(pkg_dir):
+    main(["package", "copilot", "-C", str(pkg_dir), "--today", TODAY])
+    d = delivery(pkg_dir, "copilot")
+    args = ["record-publication", str(d), "-C", str(pkg_dir), "--today", TODAY, "--where", "Copilot, testgruppen"]
+    assert main(args) == 0 and main(args) == 0
+    pubs = read_publications(pkg_dir)
+    assert len(pubs) == 1 and pubs[0]["format"] == "copilot" and pubs[0]["review_level"] == "unreviewed"
+    assert steps(pkg_dir)["publicerad"] == "klart"
+    (d / "kontroll.json").write_text(json.dumps({"ok": False}), encoding="utf-8")
+    assert main([*args[:-1], "Någon annanstans"]) == 1
+
+
+def test_manifest_distribution_block_is_used(pkg_dir):
+    m = pkg_dir / "knowledge-package.yaml"
+    data = yaml.safe_load(m.read_text(encoding="utf-8"))
+    data["distribution"] = {"publisher": "Exempelkommunen", "when_to_use": "röda dagar, helgdagar", "license": "CC-BY-4.0"}
+    m.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    assert main(["package", "claude-plugin", "-C", str(pkg_dir), "--today", TODAY, "--no-run"]) == 0
+    d = delivery(pkg_dir, "claude-plugin")
+    plugin = json.loads((d / "marketplace" / "plugins" / "allmanna-helgdagar" / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    assert plugin["author"] == {"name": "Exempelkommunen"} and plugin["license"] == "CC-BY-4.0"
+    skill = (d / "marketplace" / "plugins" / "allmanna-helgdagar" / "skills" / "allmanna-helgdagar" / "SKILL.md").read_text(encoding="utf-8")
+    assert 'when_to_use: "röda dagar, helgdagar"' in skill
+
+
+def test_plugin_with_remote_mcp_points_at_the_service(pkg_dir):
+    assert main(["package", "claude-plugin", "-C", str(pkg_dir), "--today", TODAY, "--mcp-url", "https://mcp.example.org/allmanna-helgdagar/mcp",
+                 "--token-env", "KP_MCP_TOKEN"]) == 0
+    mcp = json.loads((delivery(pkg_dir, "claude-plugin") / "marketplace" / "plugins" / "allmanna-helgdagar" / ".mcp.json").read_text(encoding="utf-8"))
+    assert mcp["mcpServers"]["kp-allmanna-helgdagar"] == {"type": "http", "url": "https://mcp.example.org/allmanna-helgdagar/mcp",
+                                                          "headers": {"Authorization": "Bearer ${KP_MCP_TOKEN}"}}
+
+
+mcp = pytest.importorskip("mcp")
+
+
+def test_plugin_starts_its_own_mcp_server(pkg_dir):
+    if not shutil.which("kp"):
+        pytest.skip("kp finns inte i PATH")
+    assert main(["package", "claude-plugin", "-C", str(pkg_dir), "--today", TODAY, "--runner", "kp"]) == 0
+    res = json.loads((delivery(pkg_dir, "claude-plugin") / "kontroll.json").read_text(encoding="utf-8"))
+    (started,) = [c for c in res["checks"] if c["check"].startswith("MCP-servern startar")]
+    assert started["ok"] and res["release_id"] in started["detail"]
+
+
+def test_remote_kit_serves_mcp_over_http_with_a_token(pkg_dir):
+    assert main(["package", "remote-mcp", "-C", str(pkg_dir), "--today", TODAY, "--url", "https://mcp.example.org"]) == 0
+    d = delivery(pkg_dir, "remote-mcp")
+    res = json.loads((d / "kontroll.json").read_text(encoding="utf-8"))
+    names = {c["check"]: c["ok"] for c in res["checks"]}
+    assert names["Lokalt (kp mcp-http): anrop utan token avvisas (401)"]
+    assert names["Lokalt (kp mcp-http): MCP över HTTP svarar med utgåvans ID"]
+    conn = json.loads((d / "kit" / "connect" / "claude-code.mcp.json").read_text(encoding="utf-8"))
+    assert conn["mcpServers"]["kp-allmanna-helgdagar"]["url"] == "https://mcp.example.org/allmanna-helgdagar/mcp"
+    assert "kp\", \"mcp-http\"" in (d / "kit" / "Dockerfile").read_text(encoding="utf-8")
+
+
+def test_kp_mcp_runs_from_an_export_alone(pkg_dir, tmp_path):
+    import asyncio
+
+    from kpkit.mcp_setup import _check
+    main(["build", "-C", str(pkg_dir), "--today", TODAY])
+    alone = tmp_path / "alone" / "knowledge-export.json"
+    alone.parent.mkdir()
+    shutil.copyfile(pkg_dir / "dist" / "knowledge-export.json", alone)
+    import sys
+    entry = {"command": sys.executable, "args": ["-m", "kpkit", "mcp", "--export", "${DATA}/knowledge-export.json"]}
+    res = asyncio.run(_check(entry, tmp_path, None, "påskdagen", {"DATA": str(alone.parent)}))
+    assert res["search"]["first"][0] == "datum-paskdagen"

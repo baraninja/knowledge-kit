@@ -1,6 +1,6 @@
 [project]
 name = "knowledge-kit-engine"
-version = "0.1.2"
+version = "0.1.3"
 description = "Validation, review status, fingerprints and versioned export for source-backed knowledge packages"
 readme = "README.md"
 license = "Apache-2.0"

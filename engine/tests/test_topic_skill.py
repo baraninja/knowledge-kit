@@ -1,39 +1,44 @@
-"""The topic-skill template in skills/create-knowledge-package must give valid frontmatter after filling in."""
+"""The topic skill that kp renders: valid frontmatter for every target, also with awkward characters."""
 
-import json
-from pathlib import Path
-
+import pytest
 import yaml
 
 from kpkit.loader import parse_frontmatter
+from kpkit.topic_skill import TARGETS, check_text, render, skill_name
 
-TEMPLATE = Path(__file__).resolve().parents[2] / "skills" / "create-knowledge-package" / "assets" / "topic-skill.md"
-
-
-def render(values: dict[str, str]) -> str:
-    text = TEMPLATE.read_text(encoding="utf-8")
-    for key, value in values.items():
-        # Frontmatter values sit in double quotes: escape as the skill instructs (\" and \\).
-        text = text.replace("{{" + key + "}}", json.dumps(value, ensure_ascii=False)[1:-1])
-    return text
-
-
-def test_template_frontmatter_is_valid_yaml_before_filling_in():
-    meta, _ = parse_frontmatter(TEMPLATE.read_text(encoding="utf-8"), "topic-skill.md")
-    assert meta["name"] == "{{package_id}}"
+MANIFEST = {
+    "id": "sysselsattningsgrad", "title": 'Sysselsättningsgrad: definitioner och "faktisk" grad',
+    "purpose": "p", "audience": ["Analytiker, HR – kommuner & regioner"],
+    "coverage": {"questions": [{"id": "a", "text": "Vad är N00242?"}, "a\\b # inte en kommentar"],
+                 "out_of_scope": [{"topic": "Lön", "refer_to": {"name": "SKR", "url": "https://skr.se"}}]},
+    "topics": [{"id": "def", "label": "Definitioner"}],
+}
 
 
-def test_filled_in_frontmatter_survives_colons_quotes_and_backslashes():
-    values = {
-        "package_id": "sysselsattningsgrad",
-        "title": 'Sysselsättningsgrad: definitioner och "faktisk" grad',
-        "audience": "analytiker, HR – kommuner & regioner",
-        "trigger_phrases": "sysselsättningsgrad, N00242, a\\b # inte en kommentar",
-        "purpose": "p", "questions": "q", "out_of_scope": "o",
-    }
-    meta, _ = parse_frontmatter(render(values), "SKILL.md")
+@pytest.mark.parametrize("target", TARGETS)
+def test_frontmatter_survives_colons_quotes_and_backslashes(target):
+    text = render(MANIFEST, target, None)
+    meta, body = parse_frontmatter(text, "SKILL.md")
     assert meta["name"] == "sysselsattningsgrad"
-    assert meta["description"].startswith(values["title"] + ". Källbelagd")
-    assert meta["when_to_use"] == values["trigger_phrases"]
-    assert meta["allowed-tools"] == "Bash(kp *) Read"
+    assert meta["description"].startswith(MANIFEST["title"] + ". Källbelagd vägledning för analytiker")
+    assert ("when_to_use" in meta) == (target != "copilot")
+    assert check_text(text, target) == []
     assert "{{" not in yaml.safe_dump(meta, allow_unicode=True)
+    assert "Lön – hänvisa till SKR https://skr.se" in body
+
+
+def test_only_the_package_skill_may_run_kp():
+    assert parse_frontmatter(render(MANIFEST, "package"), "x")[0]["allowed-tools"] == "Bash(kp *) Read"
+    assert "allowed-tools" not in parse_frontmatter(render(MANIFEST, "plugin"), "x")[0]
+
+
+def test_names_follow_copilot_rules():
+    assert skill_name("a--b-") == "a-b"
+    assert skill_name("x" * 80) == "x" * 64
+    assert check_text('---\nname: "A_b"\ndescription: "d"\n---\n', "copilot")
+
+
+def test_release_and_review_level_are_shown():
+    rel = {"release_id": "abc123", "package_id": "p", "built_at": "2026-12-07T10:00:00+00:00",
+           "review": {"level": "unreviewed", "facts": 3, "human_approved": 0}}
+    assert "Utgåva abc123" in render(MANIFEST, "copilot", rel) and "TESTUTGÅVA" in render(MANIFEST, "copilot", rel)

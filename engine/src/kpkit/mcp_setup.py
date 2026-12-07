@@ -56,9 +56,11 @@ def expand(value: str, env: dict[str, str]) -> str:
     return _VAR.sub(lambda m: env.get(m.group(1)) or (m.group(2) if m.group(2) is not None else ""), value)
 
 
-def resolve_entry(entry: dict[str, Any], package_root: Path) -> tuple[str, list[str], dict[str, str], str]:
-    """Command, args, environment and working directory, as Claude Code would start the entry for this package."""
-    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(package_root.resolve()), **(entry.get("env") or {})}
+def resolve_entry(entry: dict[str, Any], package_root: Path,
+                  extra_env: dict[str, str] | None = None) -> tuple[str, list[str], dict[str, str], str]:
+    """Command, args, environment and working directory, as Claude Code would start the entry for this package.
+    extra_env adds variables such as CLAUDE_PLUGIN_ROOT for an entry in a plugin."""
+    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(package_root.resolve()), **(extra_env or {}), **(entry.get("env") or {})}
     command = expand(entry["command"], env)
     found = shutil.which(command) if not Path(command).is_absolute() else command
     if not found:
@@ -95,38 +97,61 @@ def merge_config(config_path: Path, name: str, entry: dict[str, Any], write: boo
     return {"state": state, "path": str(config_path), "name": name, "entry": entry, "current": current, "written": write and state in ("added", "updated")}
 
 
-async def _check(entry: dict[str, Any], package_root: Path, fact_id: str | None, query: str) -> dict[str, Any]:
-    from mcp import ClientSession, StdioServerParameters
-    from mcp.client.stdio import stdio_client
-
-    command, args, env, cwd = resolve_entry(entry, package_root)
-    params = StdioServerParameters(command=command, args=args, env=env, cwd=cwd)
+async def _probe(session, fact_id: str | None, query: str) -> dict[str, Any]:
     out: dict[str, Any] = {}
-    async with stdio_client(params) as (read, write):
-        async with ClientSession(read, write) as session:
-            init = await session.initialize()
-            out["server"] = {"name": init.server_info.name, "version": init.server_info.version}
-            out["tools"] = sorted(t.name for t in (await session.list_tools()).tools)
-            info = (await session.call_tool("get_package_info", {})).structured_content
-            out["release_id"] = info["release_id"]
-            out["facts"] = info["summary"]["facts"]
-            search = (await session.call_tool("search_facts", {"query": query, "limit": 3})).structured_content
-            out["search"] = {"query": query, "total": search["total"], "first": [r["id"] for r in search["results"]]}
-            fid = fact_id or (search["results"][0]["id"] if search["results"] else None)
-            if fid:
-                fact = (await session.call_tool("get_fact", {"fact_id": fid})).structured_content
-                out["get_fact"] = {"id": fact["fact"]["id"], "release_id": fact["release_id"],
-                                   "sources": [c["source"] for c in fact["citations"]],
-                                   "status": fact["verification"]["status"]}
-                if fact["citations"]:
-                    src = (await session.call_tool("get_source", {"source_id": fact["citations"][0]["source"]})).structured_content
-                    out["get_source"] = {"id": src["source"]["id"], "cited_by": len(src["cited_by"])}
-            unknown = await session.call_tool("get_fact", {"fact_id": "finns-inte-xyz"})
-            out["unknown_id_is_error"] = bool(unknown.is_error)
-            empty = (await session.call_tool("search_facts", {"query": "zzzqqq"})).structured_content
-            out["empty_search_has_note"] = empty["total"] == 0 and "note" in empty
+    init = await session.initialize()
+    out["server"] = {"name": init.server_info.name, "version": init.server_info.version}
+    out["tools"] = sorted(t.name for t in (await session.list_tools()).tools)
+    info = (await session.call_tool("get_package_info", {})).structured_content
+    out["release_id"] = info["release_id"]
+    out["facts"] = info["summary"]["facts"]
+    search = (await session.call_tool("search_facts", {"query": query, "limit": 3})).structured_content
+    out["search"] = {"query": query, "total": search["total"], "first": [r["id"] for r in search["results"]]}
+    fid = fact_id or (search["results"][0]["id"] if search["results"] else None)
+    if fid:
+        fact = (await session.call_tool("get_fact", {"fact_id": fid})).structured_content
+        out["get_fact"] = {"id": fact["fact"]["id"], "release_id": fact["release_id"],
+                           "sources": [c["source"] for c in fact["citations"]],
+                           "status": fact["verification"]["status"]}
+        if fact["citations"]:
+            src = (await session.call_tool("get_source", {"source_id": fact["citations"][0]["source"]})).structured_content
+            out["get_source"] = {"id": src["source"]["id"], "cited_by": len(src["cited_by"])}
+    unknown = await session.call_tool("get_fact", {"fact_id": "finns-inte-xyz"})
+    out["unknown_id_is_error"] = bool(unknown.is_error)
+    empty = (await session.call_tool("search_facts", {"query": "zzzqqq"})).structured_content
+    out["empty_search_has_note"] = empty["total"] == 0 and "note" in empty
     return out
 
 
-def check(entry: dict[str, Any], package_root: Path, fact_id: str | None = None, query: str = "") -> dict[str, Any]:
-    return asyncio.run(_check(entry, package_root, fact_id, query))
+async def _check(entry: dict[str, Any], package_root: Path, fact_id: str | None, query: str,
+                 extra_env: dict[str, str] | None = None) -> dict[str, Any]:
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    command, args, env, cwd = resolve_entry(entry, package_root, extra_env)
+    params = StdioServerParameters(command=command, args=args, env=env, cwd=cwd)
+    async with stdio_client(params) as (read, write):
+        async with ClientSession(read, write) as session:
+            return await _probe(session, fact_id, query)
+
+
+async def _check_http(url: str, token: str | None, fact_id: str | None, query: str) -> dict[str, Any]:
+    import httpx2
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamable_http_client
+
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    async with httpx2.AsyncClient(headers=headers, timeout=httpx2.Timeout(30, read=300)) as http:
+        async with streamable_http_client(url, http_client=http) as (read, write):
+            async with ClientSession(read, write) as session:
+                return await _probe(session, fact_id, query)
+
+
+def check_http(url: str, token: str | None = None, fact_id: str | None = None, query: str = "") -> dict[str, Any]:
+    """The same real MCP calls as check(), against a server over streamable HTTP."""
+    return asyncio.run(_check_http(url, token, fact_id, query))
+
+
+def check(entry: dict[str, Any], package_root: Path, fact_id: str | None = None, query: str = "",
+          extra_env: dict[str, str] | None = None) -> dict[str, Any]:
+    return asyncio.run(_check(entry, package_root, fact_id, query, extra_env))

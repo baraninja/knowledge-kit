@@ -80,6 +80,11 @@ jobs:
           kp mcp-config -C "$RUNNER_TEMP/exempel" --write
           kp mcp-check -C "$RUNNER_TEMP/exempel" --query påskdagen
           kp review-web -C "$RUNNER_TEMP/exempel" --check
+          kp progress -C "$RUNNER_TEMP/exempel"
+          kp package copilot -C "$RUNNER_TEMP/exempel"
+          kp package claude-plugin -C "$RUNNER_TEMP/exempel" --runner kp
+          kp package remote-mcp -C "$RUNNER_TEMP/exempel"
+          test -f ~/.claude/skills/distribute-knowledge-package/SKILL.md
       - name: Avinstallera (PowerShell)
         if: runner.os == 'Windows'
         shell: pwsh

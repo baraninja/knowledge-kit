@@ -1,8 +1,8 @@
 # Remove what install.ps1 added: the skill junctions that point here, and the kp tool. Packages are not touched.
 $ErrorActionPreference = "Stop"
 $Kit = $PSScriptRoot
-$SkillsDir = if ($env:CLAUDE_SKILLS_DIR) { $env:CLAUDE_SKILLS_DIR } else { Join-Path $HOME ".claude\skills" }
-foreach ($s in "create-knowledge-package", "create-knowledge-mcp", "create-knowledge-review-web") {
+$SkillsDir = if ($env:CLAUDE_SKILLS_DIR) { $env:CLAUDE_SKILLS_DIR } elseif ($env:CLAUDE_CONFIG_DIR) { Join-Path $env:CLAUDE_CONFIG_DIR "skills" } else { Join-Path $HOME ".claude\skills" }
+foreach ($s in "create-knowledge-package", "create-knowledge-mcp", "create-knowledge-review-web", "distribute-knowledge-package") {
   $link = Join-Path $SkillsDir $s
   $target = Join-Path $Kit "skills\$s"
   $item = Get-Item $link -Force -ErrorAction SilentlyContinue

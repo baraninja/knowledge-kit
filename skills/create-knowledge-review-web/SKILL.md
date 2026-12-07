@@ -48,6 +48,20 @@ Beskrivningen finns i `engine/docs/review-web.md` i knowledge-kit. Publik vägle
    som en del av ett större uppdrag, startar du inte servern. Ge i stället kommandot till användaren.
    Annars väntar körningen på servern.
 
+## Föra in en granskning
+
+Ber användaren om att föra in en sakkunnigs granskning, eller visar `kp progress -C P` att en
+granskningsfil (`granskning-*.json`) i paketmappen inte är införd, gör du så här:
+
+1. `kp review import <fil> -C P`: en torrkörning. Visa vad som förs in, vad som redan finns och vad som
+   gäller en äldre version av en uppgift.
+2. Kör samma kommando med `--apply` först när användaren har sagt ja, och sedan `kp build -C P`.
+3. Visa `kp progress -C P`. Uppgifter som markerats **Fel** eller **Oklart** rättas med
+   `/create-knowledge-package P` och granskas sedan igen. När alla är godkända kan paketet levereras med
+   `/distribute-knowledge-package P`.
+
+Du skriver aldrig själv i `reviews/` och hittar aldrig på en bedömning.
+
 ## Redovisa
 
 Redovisa följande för användaren:
@@ -69,6 +83,7 @@ Redovisa följande för användaren:
   flaggas den för ny granskning. En upprepad import ändrar ingenting.
 - **Senare publicering.** `kp review-web -C P --site <mapp>` skriver en statisk kopia med appen och
   `export.json`. Publicera ingenting utan att användaren ber om det.
+- Nästa steg enligt `kp progress -C P`.
 
 ## Om kommandot körs igen
 

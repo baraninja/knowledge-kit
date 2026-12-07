@@ -1,7 +1,7 @@
 ---
 name: create-knowledge-package
-description: Skapar ett källbelagt kunskapspaket från mallen knowledge-package-template och fyller det med ett första avgränsat underlag ur angivna källor, med uppgifts-ID, exakta källhänvisningar, öppna frågor, källkonflikter och en enkel ämnesskill. Validerar, bygger exporten och redovisar täckningen.
-argument-hint: <målkatalog> ämne="…" målgrupp="…" avgränsning="…" källor="url …" [mallversion=<tagg>] [mall=<sökväg>] [id=…]
+description: Ingången till knowledge-kit. Skapar ett källbelagt kunskapspaket från mallen och fyller det med ett första avgränsat underlag ur angivna källor, med uppgifts-ID, exakta källhänvisningar, öppna frågor, källkonflikter och en ämnesskill. Fortsätter med ett befintligt paket där arbetet slutade, även i en ny session, och visar vilka steg som är klara och hur paketet tas vidare till granskning, MCP och leverans.
+argument-hint: <målkatalog> ämne="…" målgrupp="…" avgränsning="…" källor="url …" [organisation=…] [mallversion=<tagg>] [mall=<sökväg>] [id=…]
 disable-model-invocation: true
 allowed-tools: Bash(kp *) Bash(ls *) Bash(mkdir *) Read Write Edit Glob Grep WebFetch
 ---
@@ -21,10 +21,26 @@ Tolka argumenten så här:
 | `källor=` | Länkar eller filer, separerade med mellanslag |
 | `mallversion=` | En git-tagg eller commit i mallen. Utan den används mallens senaste tagg. |
 | `mall=` | Mallens mapp |
+| `organisation=` | Organisationen som står bakom paketet, till exempel kommunen eller regionen. Skrivs som `owner`. |
 | `id=` | Paketets ID |
 
-Saknas ämne, målgrupp, avgränsning eller källor frågar du användaren innan du skapar något. Föreslå
-gärna ett kort paket-ID med gemener och bindestreck.
+## Nytt paket eller fortsättning?
+
+Avgör först vilket fall det är:
+
+- **Det finns redan ett paket.** Det gäller om målkatalogen har en `knowledge-package.yaml`, eller om
+  argumenten är tomma och den aktuella mappen har en. Då fortsätter du där arbetet slutade:
+  1. Kör `kp progress -C <målkatalog>` och visa stegen för användaren.
+  2. Läs `FORMAT.md`, `CLAUDE.md`, `knowledge-package.yaml`, `kp status -C <målkatalog>` och de
+     befintliga uppgifterna.
+  3. Gör nästa steg som hör till den här skillen (steg 2–5 nedan) och hoppa över det som är klart.
+     Ändra aldrig en befintlig uppgift utan att säga vad du ändrar och varför. Kom ihåg att en ändring
+     gör att en mänsklig granskning av uppgiften inte längre gäller.
+  4. Är paketets egna steg klara, hänvisar du till nästa steg i `kp progress`: granskningswebben, MCP,
+     införandet av en granskning eller `/distribute-knowledge-package`.
+- **Det finns inget paket.** Saknas ämne, målgrupp, avgränsning eller källor frågar du användaren innan
+  du skapar något. Föreslå gärna ett kort paket-ID med gemener och bindestreck. Fråga också vilken
+  organisation som står bakom paketet, om den inte är angiven.
 
 Skillen körs bara när användaren själv skriver kommandot, eftersom den hämtar källor, skriver många
 filer och tar tid. I en körning utan gränssnitt startas den med
@@ -56,12 +72,8 @@ Kör `kp --version` och `kp config get`. Saknas `kp` säger du åt användaren a
 kp new <målkatalog> --id <id> --title "<titel>" --language sv [--ref <mallversion>] [--template <mall>]
 ```
 
-Om kommandot slutar med kod 3 finns det redan ett paket i katalogen. Då gäller detta:
-
-- Skapa ingenting nytt.
-- Läs `knowledge-package.yaml`, `kp status -C <målkatalog>` och de befintliga uppgifterna.
-- Fortsätt bara med det som saknas. Ändra aldrig en befintlig uppgift utan att säga vad du ändrar och
-  varför. Kom ihåg att en ändring gör att en mänsklig granskning av uppgiften inte längre gäller.
+Om kommandot slutar med kod 3 finns det redan ett paket i katalogen. Skapa då ingenting nytt, utan gå
+till *fortsättningen* ovan.
 
 Läs `<målkatalog>/FORMAT.md` och `<målkatalog>/CLAUDE.md`. De beskriver formatet och reglerna.
 `README.md` är paketets egen och fylls i i steg 5.
@@ -71,6 +83,7 @@ Läs `<målkatalog>/FORMAT.md` och `<målkatalog>/CLAUDE.md`. De beskriver forma
 Redigera `knowledge-package.yaml`:
 
 - **`title`, `purpose`, `audience`:** utifrån ämne och målgrupp.
+- **`owner`:** organisationen som står bakom paketet. Leveranserna visar den som utgivare.
 - **`coverage.questions`:** 3–8 konkreta frågor som paketet ska kunna besvara. Skriv dem som objekt med
   ett kort ID, `{id: …, text: "…"}`. I steg 5 kopplar du dem till de uppgifter och öppna frågor som
   besvarar dem.
@@ -136,11 +149,16 @@ Håll underlaget avgränsat. Det är bättre att ha få och väl belagda uppgift
 
 ### 4. Skapa ämnesskillen
 
-Skriv `<målkatalog>/.claude/skills/<id>/SKILL.md` från mallen
-[`${CLAUDE_SKILL_DIR}/assets/topic-skill.md`](assets/topic-skill.md) och ersätt platshållarna
-`{{…}}`. Värdena i frontmatter står inom dubbla citattecken. Skriv därför `\"` för ett
-citattecken och `\\` för ett omvänt snedstreck i ett värde. Ämnesskillen ska **inte** ha
-`disable-model-invocation`, eftersom den ska kunna väljas automatiskt för frågor i ämnet. Finns filen redan lämnar du den orörd och säger det.
+Ämnesskillen skrivs av motorn, så att den har samma svarsregler som skillen i leveranserna:
+
+```sh
+kp topic-skill -C <målkatalog>
+```
+
+Skriv utskriften oförändrad till `<målkatalog>/.claude/skills/<id>/SKILL.md`. Vill du styra när
+skillen väljs, till exempel med fler sökord, lägger du dem i `distribution.when_to_use` i manifestet och
+kör kommandot igen. Ändra inte i den utskrivna texten. Finns filen redan lämnar du den orörd och säger
+det.
 
 Claude Code skyddar `.claude/`, så skrivningen kräver att användaren godkänner den. Det är avsiktligt,
 eftersom filen installerar en skill. Försök inte ta dig runt spärren på något annat sätt. Om
@@ -160,6 +178,7 @@ kp validate -C <målkatalog>
 kp verify-quotes -C <målkatalog>
 kp build -C <målkatalog>
 kp status -C <målkatalog>
+kp progress -C <målkatalog>
 ```
 
 `kp verify-quotes` letar upp varje citat i textkopiorna. Rätta citat som inte hittas mot källan. Lägg
@@ -171,8 +190,17 @@ Redovisa för användaren:
   `kp status` visar dem.
 - Hur många citat som hittades i textkopiorna, och vilka källor som saknar textkopia.
 - Antal uppgifter per status, öppna frågor och källkonflikter.
-- Att alla uppgifter bara är kontrollerade av en AI-agent och behöver granskas av en människa. Hänvisa
-  till `/create-knowledge-review-web <målkatalog>` för granskningen och till
-  `/create-knowledge-mcp <målkatalog>` för MCP-servern.
+- Att alla uppgifter bara är kontrollerade av en AI-agent och behöver granskas av en människa.
+- **Var paketet står och hur det tas vidare**, med stegen från `kp progress`:
+  1. `/create-knowledge-review-web <målkatalog>`: en sakkunnig granskar i granskningswebben och
+     exporterar bedömningarna till paketmappen.
+  2. `kp review import <fil> -C <målkatalog>` och samma kommando med `--apply`, och sedan `kp build`.
+     Uppgifter som markerats Fel eller Oklart rättas med den här skillen och granskas igen.
+  3. `/create-knowledge-mcp <målkatalog>`: MCP-servern för Claude Code.
+  4. `/distribute-knowledge-package <målkatalog>`: en Copilot-ZIP, ett Claude Code-plugin eller fjärr-MCP.
+     En testleverans går att bygga redan före granskningen.
+- **Att fortsätta senare.** Arbetet kan avbrytas efter vilket steg som helst. I en ny session startar du
+  Claude Code i paketmappen och skriver `/create-knowledge-package`, eller kör `kp progress`.
 
 Föreslå `git init` och en första commit i paketet, men gör det inte utan att användaren ber om det.
+Utgåve-ID:t visar vilket innehåll en leverans bygger på. En commit visar dessutom vem som ändrade vad.
