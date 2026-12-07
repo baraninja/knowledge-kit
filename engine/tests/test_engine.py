@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -92,7 +93,8 @@ def test_dates_in_order(pkg_dir):
 
 def test_engine_version_is_enforced(pkg_dir):
     m = pkg_dir / "knowledge-package.yaml"
-    m.write_text(m.read_text(encoding="utf-8").replace('">=0.1.2,<0.2"', '">=9"'), encoding="utf-8")
+    text = m.read_text(encoding="utf-8")
+    m.write_text(re.sub(r'^engine: .*$', 'engine: ">=9"', text, flags=re.M), encoding="utf-8")
     assert any("kräver motorversion" in e for e in errors_after(pkg_dir))
 
 

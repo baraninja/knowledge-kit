@@ -109,7 +109,7 @@ uv run --project engine --extra mcp --group browser python scripts/e2e_review_cy
 
 - **Tre versionsnummer.** Mallversionen (`TEMPLATE_VERSION` och en git-tagg i mallen), motorversionen
   (`engine/pyproject.toml`) och schemaversionen (`schema_version` och `schemas/`). Varje paket anger
-  vilka motorversioner det fungerar med (`engine: ">=0.1.2,<0.2"`). Höj schemaversionen bara när gamla
+  vilka motorversioner det fungerar med (`engine: ">=0.1.3,<0.2"`). Höj schemaversionen bara när gamla
   paket inte längre validerar, och skriv i så fall en migrering. Nya, frivilliga fält läggs till utan
   att höja schemaversionen, men paket som använder dem behöver en motor som känner till dem.
 - **En ny mallversion** blir till när du committar i mallen och sätter en tagg (`git tag -a v0.3.0`).
