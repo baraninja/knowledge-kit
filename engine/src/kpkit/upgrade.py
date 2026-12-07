@@ -9,7 +9,8 @@ replace    the package has not changed the file since the old version: it gets t
 add        a new file in the template, which the package does not have
 merge      .gitignore: the lines the new version adds are added, and lines the old version had and the new one
            has dropped are removed if the package still has them. The new lines go where the first removed line
-           stood, so the package's own lines below it, such as !exceptions, keep coming after them.
+           stood, so the package's own lines below it, such as !exceptions, keep coming after them. A comment
+           is only added together with the rule it explains, never on its own.
 manual     the package has changed the file, and so has the template: shown as a diff from the old to the new
            template version, for a person (or Claude) to carry over by hand
 kept       the package has changed the file, the template has not: nothing to do
@@ -65,15 +66,39 @@ def _diff(old: bytes | None, new: bytes | None, name: str) -> str:
     return "".join(difflib.unified_diff(a, b, f"mall {name} (gammal)", f"mall {name} (ny)", n=2))
 
 
+def _is_comment(line: str) -> bool:
+    return line.lstrip().startswith("#")
+
+
 def merge_lines(mine: str, old: str | None, new: str) -> tuple[list[str], list[str]]:
     """Lines to add (new in the template, not in the package) and to remove (in the old template, gone from the
     new one, still in the package). A line the package has removed itself is not brought back. Blank lines are
-    left alone. Without the old version every missing line is added and nothing is removed."""
-    have, had = set(mine.splitlines()), set((old or "").splitlines())
-    new_lines = new.splitlines()
-    added = list(dict.fromkeys(ln for ln in new_lines if ln.strip() and ln not in have and (old is None or ln not in had)))
-    gone = set(new_lines)
-    removed = list(dict.fromkeys(ln for ln in (old or "").splitlines() if ln.strip() and ln not in gone and ln in have))
+    left alone. Without the old version every missing rule is added and nothing is removed.
+
+    A comment explains the rule below it, so it is only added with it: the comment lines directly above a rule
+    that is added, or comment lines that replace, in the template's own diff, lines the package still has and
+    that are removed. A comment is never added on its own, at the end of the file and away from its rule."""
+    have = set(mine.splitlines())
+    old_lines, new_lines = (old or "").splitlines(), new.splitlines()
+    had, gone = set(old_lines), set(new_lines)
+    removed = list(dict.fromkeys(ln for ln in old_lines if ln.strip() and ln not in gone and ln in have))
+
+    def missing(ln: str) -> bool:
+        return bool(ln.strip()) and ln not in have and (old is None or ln not in had)
+
+    rules = [i for i, ln in enumerate(new_lines) if not _is_comment(ln) and missing(ln)]
+    keep = set(rules)
+    for i in rules:  # the comment block directly above an added rule
+        j = i - 1
+        while j >= 0 and _is_comment(new_lines[j]):
+            keep.add(j)
+            j -= 1
+    if old is not None and removed:  # comments that replace removed lines take their place
+        gone_here = set(removed)
+        for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False).get_opcodes():
+            if tag == "replace" and gone_here & set(old_lines[i1:i2]):
+                keep.update(j for j in range(j1, j2) if _is_comment(new_lines[j]))
+    added = list(dict.fromkeys(new_lines[i] for i in sorted(keep) if missing(new_lines[i])))
     return added, removed
 
 
