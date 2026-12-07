@@ -150,7 +150,7 @@ def new_package(target: Path, template: Path, ref: str | None = None, fields: di
                 id_match = re.search(r"^id:\s*(\S+)", manifest_text, re.M)
                 values = {"id": fields.get("id") or (id_match.group(1) if id_match else target.name),
                           "title": fields.get("title") or target.name}
-                readme.write_text(_render_readme((src / PACKAGE_README).read_text(encoding="utf-8", newline="\n"), values), encoding="utf-8", newline="\n")
+                readme.write_text(_render_readme((src / PACKAGE_README).read_text(encoding="utf-8"), values), encoding="utf-8", newline="\n")
                 copied.append("README.md")
             else:
                 kept.append("README.md")
