@@ -83,23 +83,36 @@ antal per status, `needs_rereview` och `needs_recheck_today`. Dessutom finns öp
 
 ### `search_facts(query="", topic?, type?, status?, needs_review?, limit=10)`
 
-Sökningen letar i ID, titel, text, ämnen, typ, strukturerat värde och uppgiftens `aliases`. Stora och små
-bokstäver spelar ingen roll. Ett eller två sökord räcker med en träff. Vid längre frågor måste minst
-hälften av orden matcha. Ett ord matchar:
+Sökningen letar i ID, titel, text, ämnen, strukturerat värde och uppgiftens `aliases`. Stora och små
+bokstäver spelar ingen roll, och småord som "vad", "är" och "för" räknas inte. Ett eller två sökord räcker med
+en träff. Vid längre frågor måste hälften av orden matcha, dock högst tre. Ett ord matchar:
 
 - helt eller som en del av ett ord
 - efter att en vanlig svensk ändelse har tagits bort (helgdagarna – helgdag)
 - genom en grupp i manifestets `search_aliases`
-- med halv vikt, när ordet och ett ord i uppgiften har samma efterled och var sin förled
+- med lägre vikt, när ordet och ett ord i uppgiften har samma efterled och var sin förled
   (lönekostnader – personalkostnader)
 
-Träffar i titeln rankas högre.
+**Rangordningen** (från motor 0.1.10) följer BM25. Ett ord som bara finns i några få uppgifter väger mer än ett som
+finns i nästan alla. En träff i titeln eller i `aliases` väger mer än en i texten, ett exakt ord mer än en del av ett
+ord, och ordet självt mer än en synonym. En uppgiftstyp kan få högre vikt med `search_weight` i manifestet.
 
 Svaret innehåller `query`, `filters`, `total` och `results[]`. Varje träff har:
 
 - `id`, `title`, `type`, `topics` och `statement`
 - `sources[]` med `source` och `locator`
 - `verification` (se nedan)
+
+En träff har dessutom de förbehåll som gäller den, så att en klient som bara söker inte missar dem:
+
+- `value`: de fält i det strukturerade värdet som typens `search_fields` anger. Utan `search_fields` är det alla fält
+  på första nivån som är en uppräkning (`enum`) eller ja/nej i `value_schema`. `search_fields: []` stänger av det.
+- `check_note`: anteckningen från källkontrollen, när källan inte bär uppgiften fullt ut
+- `conflicts` och `open_questions`: ID, rubrik och läge för dem som nämner uppgiften
+- `builds_on`: uppgifterna som en samlad bild bygger på
+- `sources[].interest`: avsändarens eget intresse, och `sources[].assessment`: bedömningen i just den källan
+
+`notes[]` är de källkonflikter och öppna frågor som själva sökningen träffar, högst tre. Läs dem med `get_note`.
 
 **Tom träfflista.** Då är `total: 0`, och svaret har också `note`, `out_of_scope` och `refer_to`. En tom
 träfflista betyder bara att paketet saknar uppgiften, inte att uppgiften inte finns.
@@ -116,6 +129,8 @@ Svaret innehåller:
   när källan lästes)
 - `verification` med alla fält (se nedan)
 - `open_questions[]` och `conflicts[]` som gäller uppgiften
+- `builds_on[]` och `used_by[]`: uppgifterna den bygger på, och de som bygger på den
+- `fact.example`: ett räkneexempel med påhittade tal. Det är aldrig en uppgift ur källan.
 
 **Okänt ID.** Servern svarar med ett verktygsfel (`isError: true`). Felet anger utgåvan och upp till tre
 liknande ID:n.
@@ -130,6 +145,11 @@ Svaret innehåller:
 
 **Okänt ID.** Servern svarar med ett verktygsfel (`isError: true`).
 
+### `get_note(note_id)`
+
+Visar en källkonflikt eller en öppen fråga i sin helhet: vad varje källa säger och var, hur konflikten är löst och
+varför, eller vad som saknas för att frågan ska kunna besvaras. Ett okänt ID ger ett verktygsfel.
+
 ## `verification`
 
 | Fält | Betydelse |
@@ -142,6 +162,8 @@ Svaret innehåller:
 | `validity` | `valid`, `not_yet_valid`, `expired` eller `unbounded`, räknat mot dagens datum |
 | `basis`, `basis_label` | `direct`, eller `synthesis` när uppgiften sammanställer flera källhänvisningar. `basis_label` finns bara för `synthesis`. |
 | `observed_on` | Finns när uppgiften beskriver läget en viss dag |
+| `agent_review` | Finns när en AI-agent som inte skrev uppgiften har läst den mot källan: `ok`, `remark` eller `changed` (ändrad sedan dess). Det är aldrig en mänsklig granskning. |
+| `basis_changed` | Finns när en uppgift som den här bygger på har ändrats sedan slutsatsen kontrollerades |
 | `source_check` | Bara i `get_fact`: `check` ur uppgiften, alltså status, datum, vem som kontrollerade och anteckning |
 | `human_review` | Bara i `get_fact`: `state`, `label`, `latest` och hela historiken (`history`). Varje post har `concerns_current_version`. |
 | `fingerprint` | Bara i `get_fact`: uppgiftens aktuella fingeravtryck |

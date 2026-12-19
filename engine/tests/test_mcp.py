@@ -84,6 +84,14 @@ def test_unknown_ids_and_empty_search(pkg_dir):
     assert filtered.structured_content["total"] == 4
 
 
+def test_notes_are_found_and_can_be_read(pkg_dir):
+    search, note, unknown = run(session_calls(pkg_dir, [
+        ("search_facts", {"query": "aftnar kollektivavtal"}), ("get_note", {"note_id": "oq-aftnar-avtal"}), ("get_note", {"note_id": "oq-aftnar"})]))
+    assert "oq-aftnar-avtal" in [n["id"] for n in search.structured_content["notes"]]
+    assert not note.is_error and "aftnar" in json.dumps(note.structured_content, ensure_ascii=False)
+    assert unknown.is_error and "oq-aftnar-avtal" in unknown.content[0].text
+
+
 def test_needs_recheck_is_computed_at_call_time(pkg_dir):
     late, = run(session_calls(pkg_dir, [("search_facts", {"query": "", "needs_review": True, "limit": 50})], today="2028-01-01"))
     r = late.structured_content

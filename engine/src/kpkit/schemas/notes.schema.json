@@ -226,6 +226,58 @@
           }
         }
       }
+    },
+    "searches": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "where",
+          "query",
+          "searched_on"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "where": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The database, search service or register."
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1
+          },
+          "searched_on": {
+            "$ref": "#/$defs/date"
+          },
+          "hits": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limits": {
+            "type": "string",
+            "description": "Filters, e.g. years or languages."
+          },
+          "included": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            },
+            "description": "Sources in sources.yaml that came from this search."
+          },
+          "criteria": {
+            "type": "string",
+            "description": "What was included and left out, and why."
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
     }
   }
 }

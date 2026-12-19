@@ -219,6 +219,33 @@
           "value_required": {
             "type": "boolean",
             "default": false
+          },
+          "search_fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true,
+            "description": "Fields of 'value' that are shown with every search hit, so that a reader sees the reservations without opening the fact. Default: the fields that value_schema describes with enum or boolean. An empty list shows none."
+          },
+          "search_weight": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 5,
+            "description": "Lifts (above 1) or lowers (below 1) facts of this type in the search order. Default 1."
+          },
+          "fact_refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][\\w]*(\\[\\])?(\\.[A-Za-z_][\\w]*(\\[\\])?)*$"
+            },
+            "description": "Paths in 'value' that hold fact ids, e.g. known[].facts[]. kp validate checks that the facts exist, and search and get_fact show what the fact builds on."
+          },
+          "assessment_schema": {
+            "type": "object",
+            "description": "JSON Schema for citations[].assessment, e.g. the certainty of one outcome in a review."
           }
         }
       }

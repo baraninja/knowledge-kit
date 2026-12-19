@@ -1,0 +1,15 @@
+# Testfrågor för kp test run. Formatet står i FORMAT.md.
+- id: paskdagen
+  question: När är påskdagen?
+  searches: [påskdagen, "påsk fullmåne"]
+  facts: [datum-paskdagen]
+  must: ["söndagen närmast efter fullmånen"]
+- id: aftnar
+  question: Är julafton en allmän helgdag?
+  searches: [julafton]
+  facts: [helgdagar-aftnar]
+  must: ["nej, men lagen gäller inte kollektivavtal"]
+- id: norge
+  question: Vilka dagar är helgdagar i Norge?
+  outside: true
+  must_not: ["räknar upp norska helgdagar"]

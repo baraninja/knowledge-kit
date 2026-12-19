@@ -179,6 +179,14 @@ def progress(pkg: Package, today: dt.date) -> dict[str, Any]:
                            "Låt en sakkunnig granska i granskningswebben och exportera bedömningarna till paketmappen",
                            f"kp review-web -C {arg}"))
 
+    if pkg.agent_reviews:
+        from .agent_review import summary
+        c = summary(pkg)["states"]
+        left = c["never"] + c["changed"]
+        steps.append(_step("ai-granskning", "Oberoende AI-granskning (ersätter inte den mänskliga)", DONE if not left + c["remark"] else PARTLY,
+                           f"{c['ok']} utan anmärkning, {c['remark']} med anmärkning, {left} väntar",
+                           "Rätta anmärkningarna och låt ändrade uppgifter granskas igen", f"kp agent-review queue -C {arg}", optional=True))
+
     deliveries = list_deliveries(root)
     now = [d for d in deliveries if d["release_id"] == current and d["checked_ok"]]
     if now:

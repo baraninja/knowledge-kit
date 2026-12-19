@@ -104,6 +104,12 @@ Redigera `knowledge-package.yaml`:
 - **`fact_types`:** behåll de typer som passar och lägg till egna. Ge en typ ett `value_schema` när
   uppgifterna har ett strukturerat värde som kan kontrolleras, till exempel ett belopp med enhet, en
   formel eller en population. Sätt `value_required: true` om alla uppgifter av typen måste ha ett värde.
+  `kp fact-types` visar färdiga typer för forskningsresultat, mått, rättsregler och samlade bilder.
+  `kp fact-types finding synthesis --add -C <målkatalog>` för in dem, och de får ändras i manifestet.
+
+**Stora ämnen.** Ett första underlag är 5–15 uppgifter. Behövs många fler delar du upp ämnet i områden och
+gör klart ett i taget, eller låter en agent per område arbeta i en egen kopia av paketet. Se *Parallellt
+arbete* nedan. Handlar delarna om olika målgrupper eller underhålls av olika personer är flera paket bättre.
 
 ### 3. Läs källorna och skriv ett första underlag
 
@@ -113,12 +119,14 @@ Hämta därför varje källa med motorn och läs **textkopian**:
 
 ```sh
 kp snapshot <käll-id> --url <adress> -C <målkatalog>      # HTML eller PDF -> snapshots/<käll-id>.txt
+kp snapshot <käll-id> --doi <doi> -C <målkatalog>         # en öppen vetenskaplig artikel, med tabellerna
 ```
 
 Läs sedan `snapshots/<käll-id>.txt` med Read och citera bara ur den. En PDF får sidmarkeringar,
 `[sida N]`, som du kan använda som plats. Ger kommandot ingen text, till exempel för en skannad PDF eller
 en sida som byggs med JavaScript, behandlar du källan som en källa som inte går att läsa. Lokala filer
-läser du med Read.
+läser du med Read. Säger kommandot att sidan ser ut som en spärrsida, eller att texten är kort, läser du den
+innan du går vidare. Använd `--accept-short` bara när texten verkligen är källan.
 
 Därefter:
 
@@ -150,6 +158,9 @@ Därefter:
     igen.
     Ett läge som kan ändras, till exempel att en ansökan är stängd, kan få en egen uppgiftstyp, till
     exempel `observation`, så att sådana uppgifter syns för sig.
+  - **Rubriken** kontrolleras för sig. Den får inte säga mer än texten, till exempel "X minskar Y" när källan
+    visar ett samband.
+  - **Räkneexempel** med påhittade tal skriver du i fältet `example`, inte i påståendet.
   - **`aliases`:** andra ord som människor använder för det uppgiften handlar om. De används bara av
     sökningen.
 - **Källkontrollen.** Sätt `check.checked_by: agent` och `check.checked_on` till dagens datum. Statusen
@@ -167,12 +178,48 @@ Därefter:
     fråga än en uppgift utan stöd.
   - `conflict`: källorna säger olika. Lägg också in konflikten i `notes/conflicts.yaml`, med vad varje
     källa säger och var. Låt konflikten stå som `open` om ingen källa tydligt har företräde.
+- **Samma studie i flera källor.** Ge källorna samma `study`. Då varnar `kp validate` när en sammanställning
+  räknar studien två gånger. Har avsändaren ett eget intresse i frågan anger du det i `interest`.
+- **Hur du letade.** Är urvalet av källor viktigt, till exempel i en forskningsöversikt, för du in varje
+  sökning i `notes/searches.yaml`: var, sökord, datum, antal träffar och vad som valdes bort.
+- **Uppgifter som bygger på andra uppgifter** (typen `synthesis`): kontrollera att varje slutsats håller mot
+  uppgifterna den anger och kör sedan `kp basis --record`. Då varnar `kp validate` när en av dem ändras.
 - **Öppna frågor.** Det paketet borde kunna svara på men inte kan ännu skriver du i
   `notes/open-questions.yaml`.
 - **Granskningar.** Skriv aldrig i `reviews/` och påstå aldrig att en människa har granskat något. En
   mänsklig granskning förs bara in med `kp review import`. Din kontroll är en agentkontroll.
 
 Håll underlaget avgränsat. Det är bättre att ha få och väl belagda uppgifter än många svaga.
+
+#### Parallellt arbete (valfritt)
+
+`kp snapshot` kan köras av flera agenter samtidigt i samma paket. Ska flera agenter skriva uppgifter får var
+och en en egen kopia av paketmappen, med ett eget område och ett eget prefix för nya ID. Spara paketet som det
+var när kopiorna gjordes, som en commit eller en mapp. Slå sedan ihop:
+
+```sh
+kp merge <kopia1> <kopia2> --base <commit eller mapp> -C <målkatalog>      # torrkörning
+kp merge <kopia1> <kopia2> --base <commit eller mapp> --apply -C <målkatalog>
+```
+
+Torrkörningen visar krockar och källor med samma adress under olika ID. Med `--unify-sources` används det
+käll-ID som paketet redan har. Läs sedan igenom helheten: två agenter kan ha skrivit samma sak på olika sätt.
+
+#### Oberoende AI-granskning (valfritt, rekommenderas för mer än ett tjugotal uppgifter)
+
+Den som har skrivit en uppgift ser sällan sina egna fel. Låt agenter som **inte** har skrivit uppgifterna läsa
+dem mot källorna:
+
+```sh
+kp agent-review queue --parts 4 --out <arbetsmapp> -C <målkatalog>   # en färdig instruktion per agent
+kp agent-review import <svar.json> --apply -C <målkatalog>           # skriver i agent-reviews/
+kp agent-review status -C <målkatalog>
+```
+
+Skicka varje instruktion oförändrad till en ny agent. För in svaren **innan** du rättar, så att det syns vad som
+anmärktes. Rätta sedan och kör `queue` igen: en rättad uppgift kommer tillbaka i kön, eftersom rättelsen kan ha
+fört in ett nytt fel. Upprepa tills kön är tom och inga anmärkningar är kvar. Den här granskningen är aldrig
+en mänsklig granskning, och uppgifternas status ändras inte av den.
 
 ### 4. Skapa ämnesskillen
 
@@ -202,6 +249,11 @@ sökvägen så att användaren kan lägga in filen. Säg det tydligt i redovisni
 - **README.** Fyll i avsnittet *Om paketet* i `<målkatalog>/README.md` med syfte, målgrupp och frågorna
   med egna ord. Avsnitt som står mellan `<!-- kp:namn … -->` och `<!-- /kp:namn -->` skrivs av `kp connect`,
   som också uppdaterar dem när motorn får en ny text. Ändra dem inte, för då uppdateras de inte längre. Resten av README är ditt.
+- **Testfrågor (valfritt).** Skriv i `tests/fragor.yaml` frågor som användarna kan ställa, med sökord och de
+  uppgifter som ska hittas, och kör `kp test run`. Ta med frågor med en felaktig förutsättning och frågor som
+  paketet inte ska svara på. Formatet står i `FORMAT.md`. Rätta det som inte hittas med `aliases` eller en
+  tydligare rubrik. **Läs aldrig låsta jämförelsefrågor** (filer som en `SHA256` i samma mapp låser) när du
+  arbetar med innehållet. De mäter bara rätt så länge den som förbättrar paketet inte har sett dem.
 - **Öppna frågor som har fått svar.** Gäller inte längre skälet till en öppen fråga, till exempel för att
   en källa nu går att läsa, besvarar du den med uppgifter och sätter `status: answered` och `answer`.
   Annars uppdaterar du `note`.
@@ -214,7 +266,8 @@ kp status -C <målkatalog>
 kp progress -C <målkatalog>
 ```
 
-`kp verify-quotes` letar upp varje citat i textkopiorna. Rätta citat som inte hittas mot källan. När alla
+`kp verify-quotes` letar upp varje citat i textkopiorna och säger till om det står på en annan sida eller i en
+annan paragraf än uppgiften anger. Rätta citat som inte hittas och platser som inte stämmer, mot källan. När alla
 citat hittas kör du `kp verify-quotes -C <målkatalog> --record-hashes`, som för in `content_hash` i
 `sources.yaml` för varje källa som saknar den. Rätta alla fel och kör sedan om.
 Redovisa för användaren:

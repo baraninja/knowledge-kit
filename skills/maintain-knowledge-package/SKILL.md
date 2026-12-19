@@ -138,6 +138,14 @@ paketets befintliga filer och format:
 - **Bekräftelse som inte kunde verifieras:** läs textkopian själv. Har citatet bara flyttat, rätta citat och plats.
   Annars behandlar du den som `changed`.
 
+**Uppgifter som bygger på en ändrad uppgift.** Kör `kp basis -C P`. Läs varje uppgift vars underlag är ändrat och
+kontrollera att slutsatsen fortfarande håller. Rätta den annars. Kör sedan `kp basis <ID> --record -C P`.
+
+**Granska rättelserna.** En rättelse kan föra in ett nytt fel. Finns `agent-reviews/` i paketet, eller har du ändrat
+mer än några få uppgifter, låter du en agent som inte skrev ändringarna läsa dem:
+`kp agent-review queue --only <ID …> --out <arbetsmapp> -C P`, och sedan `kp agent-review import <svar> --apply -C P`.
+I ett git-repo listar `kp diff <basgren> --ids -C P` de uppgifter som har ändrats.
+
 En ändrad uppgift får ett nytt fingeravtryck. Granskningswebben visar den då som ändrad sedan granskningen, så att
 en sakkunnig granskar den igen. **Sätt aldrig en mänsklig granskning själv.** När uppgifterna citerar den nya
 texten för du in källans nya hash, som `kp verify-quotes -C P` visar, i `content_hash`.
@@ -145,7 +153,8 @@ texten för du in källans nya hash, som `kp verify-quotes -C P` visar, i `conte
 ## 5. Kontrollera
 
 ```sh
-kp verify-quotes -C P        # alla citat ska finnas i textkopiorna
+kp verify-quotes -C P        # alla citat ska finnas i textkopiorna, på rätt sida eller i rätt paragraf
+kp test run -C P             # bara om tests/fragor.yaml finns
 kp validate -C P
 kp build -C P
 kp recheck import P/maintenance/DATUM.json -C P --markdown > P/maintenance/DATUM.md

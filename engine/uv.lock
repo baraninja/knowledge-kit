@@ -400,13 +400,14 @@ wheels = [
 
 [[package]]
 name = "knowledge-kit-engine"
-version = "0.1.9"
+version = "0.1.10"
 source = { editable = "." }
 dependencies = [
     { name = "jsonschema" },
     { name = "packaging" },
     { name = "pypdf" },
     { name = "pyyaml" },
+    { name = "truststore" },
     { name = "tzdata", marker = "sys_platform == 'win32'" },
 ]
 
@@ -430,6 +431,7 @@ requires-dist = [
     { name = "packaging", specifier = ">=24" },
     { name = "pypdf", specifier = ">=5" },
     { name = "pyyaml", specifier = ">=6.0" },
+    { name = "truststore", specifier = ">=0.10" },
     { name = "tzdata", marker = "sys_platform == 'win32'" },
 ]
 provides-extras = ["mcp"]

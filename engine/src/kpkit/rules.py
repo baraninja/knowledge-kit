@@ -117,6 +117,50 @@ def review_state(fact_id: str, current_fp: str, records: Iterable[dict[str, Any]
     }
 
 
+def agent_round_order(r: dict[str, Any]) -> tuple[str, str, str]:
+    """Several rounds on one day are common: review, correct, review again. The time of import then decides."""
+    return r["reviewed_on"], r.get("recorded_at") or "", r["id"]
+
+
+def agent_review_state(fact_id: str, current_fp: str, rounds: Iterable[dict[str, Any]]) -> dict[str, Any] | None:
+    """What independent AI reviewers have said about one fact, or None if none has read it. It never changes the
+    fact's status: only a human review can do that.
+
+    state: ok or remark (the latest verdict on the current version), or changed (reviewed, but not this version)."""
+    history = [{"review_id": r["id"], "reviewer": r["reviewer"], "reviewed_on": r["reviewed_on"], **it}
+               for r in sorted(rounds, key=agent_round_order) for it in r["items"] if it["fact_id"] == fact_id]
+    if not history:
+        return None
+    current = [h for h in history if h["fingerprint"] == current_fp]
+    latest = (current or history)[-1]
+    return {"state": "changed" if not current else "ok" if latest["verdict"] == "ok" else "remark",
+            "verdict": latest["verdict"], "comment": latest.get("comment"), "reviewed_on": latest["reviewed_on"],
+            "reviewer": latest["reviewer"], "rounds": len(history)}
+
+
+def fact_refs(value: Any, paths: Iterable[str]) -> list[str]:
+    """The fact ids a structured value points to, for paths such as known[].facts[]."""
+    out: list[str] = []
+    for path in paths:
+        found = [value]
+        for part in path.split("."):
+            name = part.removesuffix("[]")
+            found = [v[name] for v in found if isinstance(v, dict) and name in v]
+            found = [x for v in found for x in (v if isinstance(v, list) else [v])]
+        out += [x for x in found if isinstance(x, str)]
+    return list(dict.fromkeys(out))
+
+
+def builds_on(fact: Fact, manifest: dict[str, Any]) -> list[str]:
+    tdef = (manifest.get("fact_types") or {}).get(fact.data.get("type")) or {}
+    return fact_refs(fact.data.get("value"), tdef.get("fact_refs") or [])
+
+
+def basis_changes(based_on: dict[str, str] | None, refs: list[str], fingerprints: dict[str, str]) -> list[str]:
+    """The facts under a fact that have changed, or come in, since kp basis --record. Empty when nothing is recorded."""
+    return [r for r in refs if fingerprints.get(r) != based_on.get(r)] if based_on else []
+
+
 def status(check_status: str, rstate: str) -> str:
     """One word for the fact's standing, combining the human review and the agent's source check."""
     if rstate == "approved":
@@ -179,6 +223,13 @@ LABELS: dict[str, dict[str, dict[str, str]]] = {
         "needs_recheck": "Granskningsdatumet har passerat – kontrollera mot källan igen",
         "basis": {"direct": "Står i källan", "synthesis": "Sammanställd ur flera källhänvisningar"},
         "observed_on": "Beskriver läget den",
+        "agent_review": {
+            "ok": "En annan AI-agent har granskat uppgiften mot källan utan anmärkning. Det är ingen mänsklig granskning.",
+            "remark": "En annan AI-agent har en anmärkning på uppgiften som inte är åtgärdad",
+            "changed": "Ändrad sedan en annan AI-agent granskade den",
+        },
+        "example": "Påhittat räkneexempel, inte en uppgift ur källan",
+        "basis_changed": "En uppgift som den här bygger på har ändrats – kontrollera slutsatsen igen",
     },
     "en": {
         "status": {
@@ -201,6 +252,13 @@ LABELS: dict[str, dict[str, dict[str, str]]] = {
         "needs_recheck": "The review date has passed – check against the source again",
         "basis": {"direct": "Stated in the source", "synthesis": "Put together from several citations"},
         "observed_on": "Describes the state on",
+        "agent_review": {
+            "ok": "Another AI agent has reviewed the fact against its source without remarks. This is not a human review.",
+            "remark": "Another AI agent has a remark on the fact that has not been dealt with",
+            "changed": "Changed since another AI agent reviewed it",
+        },
+        "example": "Invented example, not a fact from the source",
+        "basis_changed": "A fact that this one builds on has changed – check the conclusion again",
     },
 }
 
@@ -220,4 +278,6 @@ def release_id(pkg: Package) -> str:
         "conflicts": pkg.conflicts,
         "reviews": sorted((r.data for r in pkg.reviews), key=lambda r: r.get("review_id", "")),
     }
+    if pkg.agent_reviews:  # only when there are any, so that packages without them keep their release id
+        content["agent_reviews"] = sorted((r.data for r in pkg.agent_reviews), key=lambda r: r.get("id", ""))
     return short_hash(content, 12)

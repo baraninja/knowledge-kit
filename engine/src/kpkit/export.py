@@ -15,7 +15,19 @@ from typing import Any
 
 from . import EXPORT_FORMAT, EXPORT_FORMAT_VERSION, __version__
 from .loader import Package
-from .rules import fingerprint, labels, question_state, questions, release_id, review_by_effective, review_state, status
+from .rules import (
+    agent_review_state,
+    basis_changes,
+    builds_on,
+    fingerprint,
+    labels,
+    question_state,
+    questions,
+    release_id,
+    review_by_effective,
+    review_state,
+    status,
+)
 from .validate import Report, validate_package
 
 DEFAULT_OUT = Path("dist") / "knowledge-export.json"
@@ -32,11 +44,15 @@ def _history_entry(r: dict[str, Any], current_fp: str) -> dict[str, Any]:
         "fingerprint": r.get("fingerprint"), "concerns_current_version": r.get("fingerprint") == current_fp}
 
 
-def fact_entry(pkg: Package, fid: str, records: list[dict[str, Any]]) -> dict[str, Any]:
+def fact_entry(pkg: Package, fid: str, records: list[dict[str, Any]], fingerprints: dict[str, str]) -> dict[str, Any]:
     fact = pkg.facts[fid]
     sources = pkg.source_index()
     d = fact.data
-    fp = fingerprint(fact, sources)
+    fp = fingerprints[fid]
+    refs = builds_on(fact, pkg.manifest)
+    optional = {"example": d.get("example"), "builds_on": refs,
+                "basis_changed": basis_changes(d["check"].get("based_on"), refs, fingerprints),
+                "agent_review": agent_review_state(fid, fp, [r.data for r in pkg.agent_reviews])}
     rs = review_state(fid, fp, records)
     conflicts = [c["id"] for c in pkg.conflicts if fid in (c.get("facts") or [])]
     questions = [q["id"] for q in pkg.open_questions if fid in (q.get("facts") or [])]
@@ -68,6 +84,7 @@ def fact_entry(pkg: Package, fid: str, records: list[dict[str, Any]]) -> dict[st
         "conflicts": conflicts,
         "open_questions": questions,
         "file": pkg.rel(fact.path),
+        **{k: v for k, v in optional.items() if v},
     }
 
 
@@ -91,7 +108,9 @@ def build_export(pkg: Package, today: dt.date, built_at: str | None = None) -> d
         raise ValidationFailed(rep)
     m = pkg.manifest
     records = [r.data for r in pkg.reviews]
-    facts = [fact_entry(pkg, fid, records) for fid in sorted(pkg.facts)]
+    sources = pkg.source_index()
+    fingerprints = {fid: fingerprint(f, sources) for fid, f in pkg.facts.items()}
+    facts = [fact_entry(pkg, fid, records, fingerprints) for fid in sorted(pkg.facts)]
     counts: dict[str, int] = {}
     for f in facts:
         counts[f["status"]] = counts.get(f["status"], 0) + 1
