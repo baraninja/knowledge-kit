@@ -26,6 +26,11 @@ def record_id(record: dict[str, Any]) -> str:
     return short_hash({k: record.get(k, "") for k in ID_FIELDS})
 
 
+def agent_review_id(record: dict[str, Any]) -> str:
+    from .rules import short_hash
+    return short_hash({k: v for k, v in record.items() if k != "id"})
+
+
 def record_path(pkg: Package, record: dict[str, Any]) -> Path:
     return pkg.root / "reviews" / record["fact_id"] / f"{record['review_id']}.json"
 

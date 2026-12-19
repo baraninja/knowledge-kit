@@ -83,6 +83,17 @@
         },
         "note": {
           "type": "string"
+        },
+        "based_on": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z0-9][a-z0-9-]*$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$"
+          },
+          "description": "The fingerprints of the facts this fact builds on (fact_refs) when it was last checked. Written by kp basis --record."
         }
       }
     },
@@ -114,6 +125,11 @@
         "minLength": 1
       },
       "description": "Other words people use for what the fact is about. Only used by search; not part of the fingerprint."
+    },
+    "example": {
+      "type": "string",
+      "minLength": 1,
+      "description": "An invented worked example. Shown apart from the statement and marked as invented, never searched."
     }
   },
   "$defs": {
@@ -140,6 +156,10 @@
           "type": "string",
           "minLength": 1,
           "description": "Short verbatim quote from the source."
+        },
+        "assessment": {
+          "type": "object",
+          "description": "What this source says about this particular result, e.g. {outcome, certainty}. Checked against the type's assessment_schema."
         }
       }
     },

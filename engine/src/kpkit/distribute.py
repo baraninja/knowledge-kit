@@ -167,6 +167,14 @@ def knowledge_markdown(export: dict[str, Any]) -> dict[str, str]:
                 rows.append(f"- Grund: {lab.get('basis', {}).get('synthesis', 'sammanställning')}")
             if f.get("value") is not None:
                 rows.append(f"- Värde: `{json.dumps(f['value'], ensure_ascii=False)}`")
+            if f.get("example"):
+                rows.append(f"- {lab['example']}: {f['example']}")
+            if f.get("builds_on"):
+                rows.append("- Bygger på: " + ", ".join(f"`{r}`" for r in f["builds_on"]))
+            if f.get("basis_changed"):
+                rows.append(f"- {lab['basis_changed']}")
+            if f["check"]["status"] != "supported" and f["check"].get("note"):
+                rows.append(f"- Förbehåll: {f['check']['note']}")
             if f.get("valid_from") or f.get("valid_to"):
                 rows.append(f"- Gäller: {f.get('valid_from') or '…'} – {f.get('valid_to') or '…'}")
             if f.get("observed_on"):
@@ -182,6 +190,8 @@ def knowledge_markdown(export: dict[str, Any]) -> dict[str, str]:
                     cite += f", {s['url']}"
                 if c.get("quote"):
                     cite += f". Citat: ”{c['quote']}”"
+                if c.get("assessment"):
+                    cite += f". Bedömning i källan: `{json.dumps(c['assessment'], ensure_ascii=False)}`"
                 rows.append(cite)
             for qid in f["open_questions"]:
                 rows.append(f"- Öppen fråga `{qid}`: {oq[qid]['question']}" if qid in oq else f"- Öppen fråga `{qid}`")
@@ -195,6 +205,8 @@ def knowledge_markdown(export: dict[str, Any]) -> dict[str, str]:
         for key, label in (("edition", "utgåva"), ("url", None), ("accessed_on", "läst"), ("review_by", "granskas senast")):
             if s.get(key):
                 line += f", {label} {s[key]}" if label else f", {s[key]}"
+        if s.get("interest"):
+            line += f". Utgivarens intresse: {s['interest']}"
         src.append(line)
 
     notes = [f"# {pkg['title']}: öppna frågor och källkonflikter\n", head, "## Öppna frågor\n"]

@@ -28,7 +28,7 @@ def skill_name(package_id: str) -> str:
     return name or "kunskapspaket"
 
 
-MCP_TOOLS = ("get_package_info", "search_facts", "get_fact", "get_source")
+MCP_TOOLS = ("get_package_info", "search_facts", "get_fact", "get_source", "get_note")
 
 
 def mcp_tools(server: str) -> str:

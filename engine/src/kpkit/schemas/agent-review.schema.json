@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://knowledge-kit.local/schemas/1.0/agent-review.schema.json",
+  "title": "One round of independent review by an AI agent (agent-reviews/<id>.json). Never a human review. Records are only added, never changed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "id",
+    "reviewer",
+    "independent",
+    "reviewed_on",
+    "items"
+  ],
+  "properties": {
+    "format": {
+      "const": "kp-agent-review/1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "reviewer": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The model and role, e.g. 'claude-opus, granskare 3'."
+    },
+    "independent": {
+      "const": true,
+      "description": "The reviewer did not write or correct the facts it reviewed."
+    },
+    "reviewed_on": {
+      "type": "string",
+      "format": "date"
+    },
+    "method": {
+      "type": "string"
+    },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fact_id",
+          "fingerprint",
+          "verdict"
+        ],
+        "properties": {
+          "fact_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*$"
+          },
+          "fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$"
+          },
+          "verdict": {
+            "enum": [
+              "ok",
+              "imprecise",
+              "misleading",
+              "wrong",
+              "not_assessable"
+            ]
+          },
+          "comment": {
+            "type": "string"
+          }
+        },
+        "if": {
+          "properties": {
+            "verdict": {
+              "const": "ok"
+            }
+          }
+        },
+        "then": {},
+        "else": {
+          "required": [
+            "comment"
+          ],
+          "properties": {
+            "comment": {
+              "minLength": 1
+            }
+          }
+        }
+      }
+    }
+  }
+}

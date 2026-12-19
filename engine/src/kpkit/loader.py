@@ -8,7 +8,9 @@ Layout (all paths relative to the package root, the folder with knowledge-packag
     notes/open-questions.yaml     open questions (optional)
     notes/conflicts.yaml          source conflicts (optional)
     notes/watch.yaml              watch points for maintenance (optional)
+    notes/searches.yaml           how the sources were searched for (optional)
     reviews/<fact-id>/<id>.json   human reviews, only ever added (optional)
+    agent-reviews/<id>.json       independent reviews by AI agents, only ever added (optional)
 """
 
 from __future__ import annotations
@@ -97,7 +99,9 @@ class Package:
     open_questions: list[dict[str, Any]] = field(default_factory=list)
     conflicts: list[dict[str, Any]] = field(default_factory=list)
     watch: list[dict[str, Any]] = field(default_factory=list)
+    searches: list[dict[str, Any]] = field(default_factory=list)
     reviews: list[ReviewRecord] = field(default_factory=list)
+    agent_reviews: list[ReviewRecord] = field(default_factory=list)
     load_errors: list[str] = field(default_factory=list)
 
     @property
@@ -147,6 +151,7 @@ def load_package(root: Path) -> Package:
     pkg.open_questions = _load_yaml(root / "notes" / "open-questions.yaml", pkg.load_errors, root, [])
     pkg.conflicts = _load_yaml(root / "notes" / "conflicts.yaml", pkg.load_errors, root, [])
     pkg.watch = _load_yaml(root / "notes" / "watch.yaml", pkg.load_errors, root, [])
+    pkg.searches = _load_yaml(root / "notes" / "searches.yaml", pkg.load_errors, root, [])
 
     for path in sorted((root / "facts").glob("*.md")) if (root / "facts").is_dir() else []:
         try:
@@ -161,12 +166,12 @@ def load_package(root: Path) -> Package:
             continue
         pkg.facts[fid or path.stem] = fact
 
-    rdir = root / "reviews"
-    for path in sorted(rdir.rglob("*.json")) if rdir.is_dir() else []:
-        try:
-            pkg.reviews.append(ReviewRecord(path=path, data=json.loads(path.read_text(encoding="utf-8"))))
-        except json.JSONDecodeError as exc:
-            pkg.load_errors.append(f"{path.relative_to(root)}: ogiltig JSON: {exc}")
+    for folder, into in (("reviews", pkg.reviews), ("agent-reviews", pkg.agent_reviews)):
+        for path in sorted((root / folder).rglob("*.json")):
+            try:
+                into.append(ReviewRecord(path=path, data=json.loads(path.read_text(encoding="utf-8"))))
+            except json.JSONDecodeError as exc:
+                pkg.load_errors.append(f"{path.relative_to(root)}: ogiltig JSON: {exc}")
     return pkg
 
 

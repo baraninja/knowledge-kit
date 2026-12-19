@@ -11,9 +11,9 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import Version
 
 from . import SCHEMA_VERSION, __version__
-from .loader import Package, load_schema
-from .reviews import record_id
-from .rules import needs_recheck, parse_date, questions, review_by_effective
+from .loader import Fact, Package, load_schema
+from .reviews import agent_review_id, record_id
+from .rules import basis_changes, builds_on, fingerprint, needs_recheck, parse_date, questions, review_by_effective
 
 
 @dataclass
@@ -50,6 +50,31 @@ def _check_date_order(name: str, earlier: str | None, later: str | None, what: s
         rep.errors.append(f"{name}: {what}")
 
 
+def _dicts(items: Any) -> list[dict[str, Any]]:
+    return [x for x in items if isinstance(x, dict)] if isinstance(items, list) else []
+
+
+def _studies(source: dict[str, Any] | None) -> list[str]:
+    s = (source or {}).get("study") or []
+    return [s] if isinstance(s, str) else s
+
+
+def _shared_studies(fact: Fact, refs: list[str], pkg: Package, sources: dict[str, dict[str, Any]]) -> str | None:
+    """A conclusion put together from several sources may count one study twice. A study named in check.note is
+    accounted for and gives no warning."""
+    d = fact.data
+    if d["check"].get("basis") != "synthesis" and not refs:
+        return None
+    cited = {c["source"] for f in [fact, *(pkg.facts[r] for r in refs if r in pkg.facts)] for c in f.data.get("citations") or []}
+    by: dict[str, list[str]] = {}
+    for sid in sorted(cited):
+        for study in _studies(sources.get(sid)):
+            by.setdefault(study, []).append(sid)
+    twice = [f"{study} ({', '.join(sids)})" for study, sids in by.items()
+             if len(sids) > 1 and study not in (d["check"].get("note") or "")]
+    return (f"samma studie finns i flera av källorna: {'; '.join(twice)}. Räkna den en gång och nämn studiens ID i check.note") if twice else None
+
+
 def validate_package(pkg: Package, today: dt.date) -> Report:
     rep = Report()
     rep.errors.extend(pkg.load_errors)
@@ -67,20 +92,22 @@ def validate_package(pkg: Package, today: dt.date) -> Report:
 
     # Each fact type's value_schema must itself be a valid schema.
     value_validators: dict[str, Draft202012Validator] = {}
+    assessment_validators: dict[str, Draft202012Validator] = {}
     for tname, tdef in m["fact_types"].items():
-        vs = tdef.get("value_schema")
-        if vs is None:
-            continue
-        try:
-            Draft202012Validator.check_schema(vs)
-            value_validators[tname] = Draft202012Validator(vs, format_checker=FormatChecker())
-        except Exception as exc:  # jsonschema.SchemaError
-            rep.errors.append(f"knowledge-package.yaml: fact_types.{tname}.value_schema är inget giltigt JSON Schema: {exc}")
+        for key, into in (("value_schema", value_validators), ("assessment_schema", assessment_validators)):
+            if (vs := tdef.get(key)) is None:
+                continue
+            try:
+                Draft202012Validator.check_schema(vs)
+                into[tname] = Draft202012Validator(vs, format_checker=FormatChecker())
+            except Exception as exc:  # jsonschema.SchemaError
+                rep.errors.append(f"knowledge-package.yaml: fact_types.{tname}.{key} är inget giltigt JSON Schema: {exc}")
 
     topics = {t["id"] for t in m.get("topics") or []}
 
     # Sources
-    _schema(_validator("sources.schema.json"), pkg.sources, "sources.yaml", rep)
+    if not _schema(_validator("sources.schema.json"), pkg.sources, "sources.yaml", rep):
+        return rep  # the checks below compare dates and follow references
     sources = pkg.source_index()
     seen: dict[str, str] = {}
     for s in pkg.sources if isinstance(pkg.sources, list) else []:
@@ -98,6 +125,7 @@ def validate_package(pkg: Package, today: dt.date) -> Report:
     # Facts
     fv = _validator("fact.schema.json")
     cited_sources: set[str] = set()
+    fingerprints = {fid: fingerprint(f, sources) for fid, f in pkg.facts.items()}
     for _key, fact in sorted(pkg.facts.items()):
         name = pkg.rel(fact.path)
         d = fact.data
@@ -121,6 +149,21 @@ def validate_package(pkg: Package, today: dt.date) -> Report:
                     rep.errors.append(f"{name}: value: {path}: {err.message}")
             elif "value" not in d and tdef.get("value_required"):
                 rep.errors.append(f"{name}: typen {d['type']!r} kräver ett strukturerat value")
+            if d["type"] in assessment_validators:
+                for i, c in enumerate(d["citations"], start=1):
+                    for err in assessment_validators[d["type"]].iter_errors(c["assessment"]) if "assessment" in c else []:
+                        path = "/".join(str(p) for p in err.absolute_path) or "(rot)"
+                        rep.errors.append(f"{name}: källhänvisning {i}: assessment: {path}: {err.message}")
+        refs = builds_on(fact, m)
+        for r in refs:
+            if r == fid or r not in pkg.facts:
+                rep.errors.append(f"{name}: value hänvisar till {'sig själv' if r == fid else f'okänd uppgift {r!r}'}")
+        changed = basis_changes(d["check"].get("based_on"), refs, fingerprints)
+        if changed:
+            rep.warnings.append(f"{name}: underlaget har ändrats sedan uppgiften kontrollerades ({', '.join(changed)}) – "
+                                f"kontrollera slutsatsen och kör kp basis {fid} --record")
+        if check_shared := _shared_studies(fact, refs, pkg, sources):
+            rep.warnings.append(f"{name}: {check_shared}")
         if topics:
             for t in d["topics"]:
                 if t not in topics:
@@ -157,13 +200,16 @@ def validate_package(pkg: Package, today: dt.date) -> Report:
         elif needs_recheck(rb, today):
             rep.warnings.append(f"{name}: granskningsdatumet {rb} har passerat – kontrollera mot källan igen")
 
-    for sid in sorted(set(sources) - cited_sources):
+    in_notes = {s for it in [*_dicts(pkg.open_questions), *_dicts(pkg.conflicts), *_dicts(pkg.watch)]
+                for s in [*(it.get("sources") or []), it.get("source"), *(o.get("source") for o in _dicts(it.get("observations")))]}
+    for sid in sorted(set(sources) - cited_sources - in_notes):
         rep.warnings.append(f"sources.yaml: källan {sid!r} används inte av någon uppgift")
 
     # Notes
     for fname, defs, items in (("notes/open-questions.yaml", "open_questions", pkg.open_questions),
                                ("notes/conflicts.yaml", "conflicts", pkg.conflicts),
-                               ("notes/watch.yaml", "watch", pkg.watch)):
+                               ("notes/watch.yaml", "watch", pkg.watch),
+                               ("notes/searches.yaml", "searches", pkg.searches)):
         if not _schema(_validator("notes.schema.json", defs), items, fname, rep):
             continue
         for it in items:
@@ -174,7 +220,7 @@ def validate_package(pkg: Package, today: dt.date) -> Report:
             for f in it.get("facts") or []:
                 if f not in pkg.facts:
                     rep.errors.append(f"{fname}: {iid}: hänvisar till okänd uppgift {f!r}")
-            srcs = list(it.get("sources") or []) + [o["source"] for o in it.get("observations") or []]
+            srcs = list(it.get("sources") or []) + list(it.get("included") or []) + [o["source"] for o in it.get("observations") or []]
             if fname == "notes/watch.yaml":
                 srcs.append(it["source"])
                 exp = it.get("expected") or {}
@@ -221,4 +267,9 @@ def validate_package(pkg: Package, today: dt.date) -> Report:
             rep.errors.append(f"{name}: ska ligga i reviews/{r['fact_id']}/{r['review_id']}.json")
         if r["fact_id"] not in pkg.facts:
             rep.warnings.append(f"{name}: uppgiften {r['fact_id']!r} finns inte längre; granskningen ligger kvar i historiken")
+    av = _validator("agent-review.schema.json")
+    for rec in pkg.agent_reviews:
+        name = pkg.rel(rec.path)
+        if _schema(av, rec.data, name, rep) and not (agent_review_id(rec.data) == rec.data["id"] == rec.path.stem):
+            rep.errors.append(f"{name}: id stämmer inte med innehållet – granskningsposter får inte ändras i efterhand")
     return rep

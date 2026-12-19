@@ -15,6 +15,9 @@ from .export import DEFAULT_OUT, ValidationFailed, build_export, write_export
 from .loader import PackageNotFound, find_package_root, load_package
 from .reviews import import_reviews, render_import
 from .rules import (
+    agent_review_state,
+    basis_changes,
+    builds_on,
     fingerprint,
     labels,
     needs_recheck,
@@ -139,11 +142,49 @@ def cmd_status(args) -> int:
 
 
 def cmd_show(args) -> int:
+    from .query import _suggest
     pkg, today = _load(args)
-    fact = pkg.facts.get(args.fact_id)
-    if fact is None:
-        print(f"Okänt uppgifts-ID: {args.fact_id}", file=sys.stderr)
-        return 2
+    notes = {n["id"]: n for n in [*pkg.conflicts, *pkg.open_questions]}
+    code = 0
+    for i, wanted in enumerate(args.id):
+        if i:
+            print("\n" + "-" * 60 + "\n")
+        if wanted in pkg.facts:
+            _show_fact(pkg, pkg.facts[wanted], today)
+        elif wanted in notes:
+            _show_note(notes[wanted], pkg)
+        else:
+            hint = _suggest(wanted, [*pkg.facts, *notes])
+            print(f"Okänt ID: {wanted}" + (f". Menade du: {', '.join(hint)}?" if hint else ""), file=sys.stderr)
+            code = 2
+    return code
+
+
+def _show_note(n, pkg) -> None:
+    if "observations" in n:
+        res = n["resolution"]
+        state = {"open": "olöst", "resolved": "löst", "both_valid_in_context": "båda gäller, i olika sammanhang"}[res["status"]]
+        print(f"{n['id']} – {n['subject']} [källkonflikt, {state}]\n")
+        for o in n["observations"]:
+            loc = f", {o['locator']['kind']} {o['locator']['value']}" if o.get("locator") else ""
+            print(f"  - [{o['source']}{loc}] {o['value']}")
+        if res.get("preferred_source"):
+            print(f"Företräde: {res['preferred_source']}")
+        if res.get("explanation"):
+            print(f"Förklaring: {res['explanation']}")
+    else:
+        state = {"open": "öppen", "answered": "besvarad", "wont_answer": "besvaras inte"}[n["status"]]
+        print(f"{n['id']} – {n['question']} [öppen fråga, {state}]")
+        for key, label in (("answer", "Svar"), ("note", "Anteckning")):
+            if n.get(key):
+                print(f"{label}: {n[key]}")
+        if n.get("sources"):
+            print(f"Källor: {', '.join(n['sources'])}")
+    for f in n.get("facts") or []:
+        print(f"Uppgift: {f}" + (f" – {pkg.facts[f].data['title']}" if f in pkg.facts else ""))
+
+
+def _show_fact(pkg, fact, today) -> None:
     lab = labels(pkg.manifest.get("language", "sv"))
     sources = pkg.source_index()
     d = fact.data
@@ -160,6 +201,17 @@ def cmd_show(args) -> int:
         print(f"  - [{c['source']}] {s.get('publisher')}: {s.get('title')} – {c['locator']['kind']} {c['locator']['value']}\n    {s.get('url')}")
         if c.get("quote"):
             print(f"    \"{c['quote']}\"")
+        if c.get("assessment"):
+            print("    Bedömning i källan: " + json.dumps(c["assessment"], ensure_ascii=False))
+        if s.get("interest"):
+            print(f"    Utgivarens intresse: {s['interest']}")
+    if d.get("example"):
+        print(f"{lab['example']}: {d['example']}")
+    refs = builds_on(fact, pkg.manifest)
+    if refs:
+        fps = {i: fingerprint(f, sources) for i, f in pkg.facts.items() if i in refs}
+        changed = basis_changes(d["check"].get("based_on"), refs, fps)
+        print("Bygger på: " + ", ".join(r + (" (ändrad)" if r in changed else "") for r in refs))
     print(f"Status: {lab['status'][status(d['check']['status'], rs['state'])]}")
     print(f"Källkontroll: {d['check']['status']} av {d['check']['checked_by']} {d['check']['checked_on']}"
           + (f" – {d['check']['note']}" if d['check'].get('note') else ""))
@@ -173,10 +225,17 @@ def cmd_show(args) -> int:
     for r in rs["history"]:
         cur = "aktuell version" if r["fingerprint"] == fp else "tidigare version"
         print(f"  - {r['reviewed_at'][:10]} {r['reviewer']}: {lab['verdict'][r['verdict']]} ({cur})" + (f" – {r['comment']}" if r['comment'] else ""))
+    ar = agent_review_state(d["id"], fp, [r.data for r in pkg.agent_reviews])
+    if ar:
+        print(f"Oberoende AI-granskning: {lab['agent_review'][ar['state']]} ({ar['reviewed_on']}, {ar['reviewer']})"
+              + (f" – {ar['comment']}" if ar.get("comment") and ar["state"] != "ok" else ""))
+    for what, items in (("Källkonflikt", pkg.conflicts), ("Öppen fråga", pkg.open_questions)):
+        for n in items:
+            if d["id"] in (n.get("facts") or []) and n.get("status", "open") == "open":
+                print(f"{what}: {n['id']} – {n.get('subject') or n.get('question')}")
     print(f"Granskas igen senast: {rb or 'ej angivet'}" + (f" – {lab['needs_recheck']}" if needs_recheck(rb, today) else ""))
     print(f"Giltighet: {lab['validity'][validity(d, today)]}")
     print(f"Fingeravtryck: {fp}")
-    return 0
 
 
 def cmd_review_import(args) -> int:
@@ -420,8 +479,23 @@ def cmd_review_web(args) -> int:
     return 0
 
 
+def _reservation_text(f: dict) -> str:
+    parts = [f"{k}: {'ja' if v is True else 'nej' if v is False else v}" for k, v in (f.get("value") or {}).items()]
+    if f.get("check_note"):
+        parts.append(f["check_note"])
+    parts += [f"källkonflikt {c['id']}" for c in f.get("conflicts") or []]
+    parts += [f"öppen fråga {q['id']}" for q in f.get("open_questions") or []]
+    parts += [f"intresse ({s['source']}): {s['interest']}" for s in f["sources"] if s.get("interest")]
+    v = f["verification"]
+    parts += [x for x in (v.get("basis_changed_label"),
+                          v["agent_review"]["label"] if v.get("agent_review", {}).get("state") in ("remark", "changed") else None) if x]
+    if f.get("builds_on"):
+        parts.append("bygger på " + ", ".join(f["builds_on"]))
+    return "; ".join(parts)
+
+
 def cmd_search(args) -> int:
-    from .query import _brief, search
+    from .query import _brief, note_brief, search, search_notes
     pkg, today = _load(args)
     try:
         export = build_export(pkg, today, built_at="(i minnet)")
@@ -431,6 +505,8 @@ def cmd_search(args) -> int:
     hits = search(export, today, args.query, args.topic, args.type, args.status, True if args.needs_review else None)
     res = {"package_id": pkg.id, "release_id": export["release_id"], "today": today.isoformat(), "query": args.query,
            "total": len(hits), "results": [_brief(f, export, today) for f in hits[: args.limit]]}
+    if notes := search_notes(export, args.query):
+        res["notes"] = [note_brief(n) for n in notes]
     if not hits:
         cov = export["package"]["coverage"]
         res["note"] = "Inga uppgifter i paketet matchar. Det betyder bara att paketet saknar uppgiften."
@@ -444,6 +520,12 @@ def cmd_search(args) -> int:
         flags = "".join([" [behöver granskas igen]" if v["needs_rereview"] else "", " [granskningsdatum passerat]" if v["needs_recheck"] else ""])
         srcs = "; ".join(f"{s['source']} {s['locator']['value']}" for s in f["sources"])
         print(f"- {f['id']}: {f['title']} – {v['status_label']}{flags}\n    {f['statement']}\n    Källa: {srcs}")
+        if limits := _reservation_text(f):
+            print(f"    Förbehåll: {limits}")
+    if res.get("notes"):
+        print("Källkonflikter och öppna frågor som kan höra till (kp show <id>):")
+        for n in res["notes"]:
+            print(f"- {n['id']} [{n['state']}]: {n.get('subject') or n.get('question')}")
     if not hits:
         print(res["note"])
         for o in res["out_of_scope"]:
@@ -472,7 +554,7 @@ def cmd_verify_quotes(args) -> int:
     n = rep["counts"]
     failed = n.get("not_found", 0) + n.get("found_ignoring_case", 0) + len(rep["changed_sources"])
     missing = n.get("no_snapshot", 0)
-    rep["ok"] = failed == 0 and (missing == 0 or args.allow_missing)
+    rep["ok"] = failed == 0 and (missing == 0 or args.allow_missing) and not (args.strict_places and rep["misplaced"])
     if args.json:
         print(json.dumps(rep, ensure_ascii=False, indent=1))
     else:
@@ -487,7 +569,8 @@ def cmd_snapshot(args) -> int:
     from .snapshot import SnapshotError, take_snapshot
     root = find_package_root(Path(args.package) if args.package else None)
     try:
-        res = take_snapshot(root, args.source_id, args.url, force=args.force, file=Path(args.file).resolve() if args.file else None)
+        res = take_snapshot(root, args.source_id, args.url, force=args.force, file=Path(args.file).resolve() if args.file else None,
+                            doi=args.doi, accept_short=args.accept_short)
     except SnapshotError as exc:
         print(f"FEL: {exc}", file=sys.stderr)
         return 1
@@ -497,6 +580,10 @@ def cmd_snapshot(args) -> int:
     state = {"written": "sparad", "unchanged": "oförändrad", "kept": "finns redan (lämnad orörd, använd --force)"}[res["state"]]
     print(f"{res['source_id']}: {res['url']} ({res['content_type']}) -> {res['snapshot']}, {res['chars']} tecken, {state}")
     print(f"  content_hash: {res['content_hash']}")
+    if res.get("short"):
+        print(f"  varning: texten är bara {res['chars']} tecken. Läs den och kontrollera att det är källan och inte en spärrsida")
+    if res.get("unread_pages"):
+        print(f"  varning: {res['unread_pages']} sidor gick inte att läsa. De är märkta i textkopian")
     if res["state"] != "kept":
         print("Läs textkopian och citera ur den. Lägg in content_hash i sources.yaml när källan är registrerad.")
     return 0
@@ -590,8 +677,8 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("status", parents=[common], help="Täckning, granskningsläge, öppna frågor och källkonflikter")
     s.set_defaults(func=cmd_status)
 
-    s = sub.add_parser("show", parents=[common], help="Visa en uppgift med källor och granskningshistorik")
-    s.add_argument("fact_id")
+    s = sub.add_parser("show", parents=[common], help="Visa uppgifter, källkonflikter eller öppna frågor via ID")
+    s.add_argument("id", nargs="+")
     s.set_defaults(func=cmd_show)
 
     r = sub.add_parser("review", help="Mänsklig granskning")
@@ -666,13 +753,17 @@ def build_parser() -> argparse.ArgumentParser:
                        help="Kontrollera att citaten finns i lokala textkopior av källorna (snapshots/<käll-id>.txt)")
     s.add_argument("--source", help="Bara denna källa")
     s.add_argument("--allow-missing", action="store_true", help="Källor utan textkopia räknas inte som fel")
+    s.add_argument("--strict-places", action="store_true",
+                   help="Räkna ett citat som står på en annan sida eller i en annan paragraf som fel, inte bara som en varning")
     s.add_argument("--record-hashes", action="store_true", help="För in content_hash i sources.yaml där den saknas")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_verify_quotes)
 
-    s = sub.add_parser("snapshot", parents=[common], help="Hämta en källas text (HTML eller PDF) till snapshots/<käll-id>.txt")
+    s = sub.add_parser("snapshot", parents=[common], help="Hämta en källas text (HTML, PDF eller artikel-XML) till snapshots/<käll-id>.txt")
     s.add_argument("source_id")
-    s.add_argument("--url", help="Adress (standard: källans url i sources.yaml)")
+    s.add_argument("--url", help="Adress (standard: källans snapshot_url eller url i sources.yaml)")
+    s.add_argument("--doi", help="Hämta en öppen artikel med tabeller från PubMed Central via dess DOI")
+    s.add_argument("--accept-short", action="store_true", help="Spara även en kort text eller en som ser ut som en spärrsida")
     s.add_argument("--file", help="En lokal fil (PDF, HTML eller text) i stället för en adress")
     s.add_argument("--force", action="store_true", help="Skriv över en befintlig textkopia")
     s.add_argument("--json", action="store_true")

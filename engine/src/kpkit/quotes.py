@@ -80,6 +80,59 @@ def find_quote(quote: str, source_text: str) -> str:
     return "not_found"
 
 
+_PAGE = re.compile(r"\[sida (\d+)\]\n?")
+_CHAPTER = r"(\d+(?: ?[a-z])?) kap\."
+# A provision's heading: at the start of a line and followed by a capital letter, so that a reference to another
+# provision that happens to start a line is not taken for one.
+_PROVISION = re.compile(rf"^[ \t]*(?:{_CHAPTER}[ \t]+)?(?:(\d+(?: ?[a-z])?) §[ \t]*(?=[A-ZÅÄÖ/\[\n])|(?=[A-ZÅÄÖ\n]))", re.M)
+_WANTED = re.compile(rf"(?:{_CHAPTER} )?(\d+(?: ?[a-z])?) §(?!§)")
+
+
+def _pages(text: str) -> dict[str, str]:
+    parts = _PAGE.split(text)
+    return dict(zip(parts[1::2], parts[2::2], strict=True))
+
+
+def _provisions(text: str) -> list[tuple[str | None, str, str]]:
+    """(chapter, section, text) for each provision in a law text."""
+    marks, chapter = [], None
+    for m in _PROVISION.finditer(text):
+        chapter = m.group(1) or chapter
+        if m.group(2):
+            marks.append((chapter, m.group(2), m.start()))
+    if not marks:
+        return []
+    ends = [m[2] for m in marks[1:]] + [len(text)]
+    return [(c, s, text[start:end]) for (c, s, start), end in zip(marks, ends, strict=True)]
+
+
+def check_place(quote: str, locator: dict[str, Any], text: str) -> dict[str, str] | None:
+    """Whether a quote that is in the text also stands at the page or provision its locator names:
+    {"place": "ok"}, {"place": "elsewhere", "found_at": …} or None when it cannot be told."""
+    value = " ".join(str(locator.get("value", "")).split())
+    if locator.get("kind") == "page" and (m := re.fullmatch(r"(?:s(?:id(?:an|a|orna)?)?\.? ?)?(\d+)(?: ?[-–] ?(\d+))?", value)):
+        pages = _pages(text)
+        if not pages:
+            return None
+        first, last = int(m.group(1)), int(m.group(2) or m.group(1))
+        near = "\n".join(pages.get(str(i), "") for i in range(first, last + 2))  # a quote may go on to the next page
+        if find_quote(quote, near) != "not_found":
+            return {"place": "ok"}
+        at = next((f"sida {n}" for n, t in pages.items() if find_quote(quote, t + "\n" + pages.get(str(int(n) + 1), "")) != "not_found"), None)
+        return {"place": "elsewhere", **({"found_at": at} if at else {})}
+    if locator.get("kind") == "provision" and (m := _WANTED.match(value)):
+        provisions = _provisions(text)
+        if len(provisions) < 3:  # not a law text, or a copy without its structure
+            return None
+        chapters = {c for c, _, _ in provisions if c}
+        same = [t for c, s, t in provisions if s == m.group(2) and (not m.group(1) or not chapters or c == m.group(1))]
+        if any(find_quote(quote, t) != "not_found" for t in same):
+            return {"place": "ok"}
+        at = next((f"{c + ' kap. ' if c else ''}{s} §" for c, s, t in provisions if find_quote(quote, t) != "not_found"), None)
+        return {"place": "elsewhere", "found_at": at} if at else None  # e.g. a transitional provision or a heading
+    return None
+
+
 def snapshot_path(pkg: Package, source: dict[str, Any]) -> Path:
     rel = source.get("snapshot") or f"{SNAPSHOT_DIR}/{source['id']}.txt"
     path = (pkg.root / rel).resolve()
@@ -123,12 +176,15 @@ def verify_quotes(pkg: Package, only_source: str | None = None) -> dict[str, Any
             text = texts[sid]
             result = "no_snapshot" if text is None else find_quote(c["quote"], text)
             citations.append({"fact_id": fid, "citation": i, "source": sid, "locator": c.get("locator"),
-                              "quote": c["quote"], "result": result})
+                              "quote": c["quote"], "result": result,
+                              **((check_place(c["quote"], c.get("locator") or {}, text) or {}) if result.startswith("found") else {})})
     counts: dict[str, int] = {}
     for c in citations:
         counts[c["result"]] = counts.get(c["result"], 0) + 1
     return {"sources": source_report, "citations": citations, "counts": counts,
             "not_fetched": [sid for sid, e in source_report.items() if e["exists"] and not e.get("fetched")],
+            "misplaced": [c for c in citations if c.get("place") == "elsewhere"],
+            "places_checked": sum(1 for c in citations if c.get("place")),
             "changed_sources": [sid for sid, e in source_report.items() if e.get("hash_state") == "changed"]}
 
 
@@ -172,7 +228,12 @@ def render(report: dict[str, Any]) -> str:
         what = "hittades inte" if c["result"] == "not_found" else "hittades bara om skillnad i stora och små bokstäver ignoreras"
         loc = f" ({c['locator']['kind']} {c['locator']['value']})" if c.get("locator") else ""
         lines.append(f"  {c['fact_id']}: citatet ur {c['source']}{loc} {what}:\n    \"{c['quote']}\"")
+    for c in report["misplaced"]:
+        lines.append(f"  {c['fact_id']}: citatet ur {c['source']} står inte på {c['locator']['kind']} {c['locator']['value']}"
+                     + (f" utan på {c['found_at']}" if c.get("found_at") else "") + f":\n    \"{c['quote']}\"")
     n = report["counts"]
+    if report["places_checked"]:
+        lines.append(f"Platser: {report['places_checked']} kontrollerade mot sida eller paragraf, {len(report['misplaced'])} stämmer inte.")
     lines.append(f"Citat: {n.get('found', 0)} hittade, {n.get('found_ignoring_case', 0)} med annat skiftläge, "
                  f"{n.get('not_found', 0)} hittades inte, {n.get('no_snapshot', 0)} utan textkopia.")
     return "\n".join(lines) + "\n"

@@ -19,8 +19,9 @@ from typing import Annotated, Any, Literal
 from pydantic import Field
 
 from . import EXPORT_FORMAT, EXPORT_FORMAT_VERSION, __version__
-from .query import _brief, _envelope, _suggest, _today, _verification, search
+from .query import _brief, _envelope, _suggest, _today, _verification, note_brief, search, search_notes
 from .rules import needs_recheck
+from .search import all_notes
 
 STATUSES = Literal["human_approved", "human_disputed", "human_unclear", "agent_supported",
                    "agent_partially_supported", "unsupported", "source_conflict", "not_checked"]
@@ -75,7 +76,8 @@ def create_server(export_path: Path):
             f"Skrivskyddad, källbelagd kunskap: {pkg['title']}. {pkg['purpose']} "
             "Börja med get_package_info för att se vad paketet täcker och vart frågor utanför täckningen ska hänvisas. "
             "search_facts hittar uppgifter, get_fact ger en uppgift med källhänvisningar och granskningshistorik, "
-            "get_source ger en källa och vilka uppgifter som bygger på den. Ange uppgifts-ID och källa för varje "
+            "get_source ger en källa och vilka uppgifter som bygger på den, och get_note en källkonflikt eller öppen fråga. "
+            "Fälten value, check_note, conflicts och open_questions i en träff är reservationer: ta med dem i svaret. Ange uppgifts-ID och källa för varje "
             "påstående du hämtar ur paketet, och säg om uppgiften inte är granskad av människa. Återge villkor, "
             "undantag och gränser som de står i uppgiften, utan att förenkla dem. Det som inte står i någon uppgift, "
             "till exempel en egen slutsats, ska tydligt märkas som utanför paketet. basis synthesis betyder att "
@@ -120,6 +122,9 @@ def create_server(export_path: Path):
     ) -> dict[str, Any]:
         """Search the facts. Each hit has its id, statement, source ids with the exact place in the source, and
         verification: status, human_approved, needs_rereview, needs_recheck (checked today) and validity.
+        A hit also has what limits it, when there is anything: value (the kind of claim, its certainty or whether a rule
+        is binding), check_note, conflicts, open_questions and builds_on. notes lists source conflicts and open
+        questions that match the query; read them with get_note.
         An empty result means the package has no such fact; it says nothing about whether the fact exists."""
         ex = store.get()
         today = _today(ex)
@@ -127,6 +132,8 @@ def create_server(export_path: Path):
         out = {**_envelope(ex, today), "query": query,
                "filters": {k: v for k, v in (("topic", topic), ("type", type), ("status", status), ("needs_review", needs_review)) if v is not None},
                "total": len(hits), "results": [_brief(f, ex, today) for f in hits[:limit]]}
+        if notes := search_notes(ex, query):
+            out["notes"] = [note_brief(n) for n in notes]
         if not hits:
             cov = ex["package"]["coverage"]
             out["note"] = ("Inga uppgifter i paketet matchar. Det betyder bara att paketet saknar uppgiften. "
@@ -151,9 +158,14 @@ def create_server(export_path: Path):
         sources = {s["id"]: s for s in ex["sources"]}
         return {**_envelope(ex, today),
                 "fact": {"id": f["id"], "title": f["title"], "type": f["type"], "topics": f["topics"],
-                         "statement": f["statement"], "value": f.get("value"), "related": f["related"]},
+                         "statement": f["statement"], "value": f.get("value"), "related": f["related"],
+                         **({"example": {"text": f["example"], "label": ex["labels"]["example"]}} if f.get("example") else {})},
+                **({"builds_on": [{"id": r, "title": facts[r]["title"], "status": facts[r]["status"]} for r in f["builds_on"]]}
+                   if f.get("builds_on") else {}),
+                **({"used_by": used} if (used := [x["id"] for x in ex["facts"] if f["id"] in (x.get("builds_on") or [])]) else {}),
                 "citations": [{**c, "source_entry": {k: sources[c["source"]].get(k) for k in
-                                                     ("publisher", "title", "url", "kind", "edition", "accessed_on")}}
+                                                     ("publisher", "title", "url", "kind", "edition", "accessed_on")}
+                               | {k: v for k, v in sources[c["source"]].items() if k in ("interest", "study")}}
                               for c in f["citations"]],
                 "verification": _verification(f, ex, today, full=True),
                 "open_questions": [q for q in ex["open_questions"] if q["id"] in f["open_questions"]],
@@ -176,6 +188,19 @@ def create_server(export_path: Path):
                     for f in ex["facts"] for c in f["citations"] if c["source"] == source_id]
         return {**_envelope(ex, today), "source": s, "needs_recheck": needs_recheck(s.get("review_by"), today),
                 "cited_by": cited_by}
+
+    @server.tool(title="Hämta källkonflikt eller öppen fråga", annotations=read_only)
+    def get_note(note_id: Annotated[str, Field(description="ID för en källkonflikt eller öppen fråga, t.ex. från search_facts.")]) -> dict[str, Any]:
+        """One source conflict (what each source says, whether it is resolved and why) or one open question (why it
+        is open, or its answer), with the facts it concerns."""
+        ex = store.get()
+        notes = {n["id"]: n for n in all_notes(ex)}
+        n = notes.get(note_id)
+        if n is None:
+            hint = _suggest(note_id, list(notes))
+            raise ToolError(f"Okänt ID {note_id!r} i utgåva {ex['release_id']}." + (f" Menade du: {', '.join(hint)}?" if hint else ""))
+        titles = {f["id"]: f["title"] for f in ex["facts"]}
+        return {**_envelope(ex, _today(ex)), "note": n, "facts": [{"id": i, "title": titles.get(i)} for i in n.get("facts") or []]}
 
     return server
 

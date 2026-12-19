@@ -66,6 +66,39 @@
         "type": "string",
         "pattern": "^sha256:[0-9a-f]{64}$",
         "description": "Hash of the normalised snapshot text when the source was read. kp verify-quotes reports when the snapshot no longer matches."
+      },
+      "snapshot_url": {
+        "type": "string",
+        "format": "uri",
+        "description": "Where kp snapshot fetches the text, when that is another address than the one a reader should use (url)."
+      },
+      "interest": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The publisher's or author's own interest in the matter. Shown with the facts that cite the source."
+      },
+      "licence": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The licence or terms of the source's text, e.g. CC-BY-4.0."
+      },
+      "study": {
+        "oneOf": [
+          {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*$"
+          },
+          {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$"
+            }
+          }
+        ],
+        "description": "The study or studies (or data set) the source reports. Two sources with the same study are not independent support."
       }
     }
   },

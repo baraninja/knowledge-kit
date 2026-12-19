@@ -13,6 +13,7 @@ dependencies = [
     "packaging>=24",
     "tzdata; sys_platform == 'win32'",  # Windows has no system time zone database
     "pypdf>=5",
+    "truststore>=0.10",  # the operating system's certificates, as browsers use
 ]
 
 [project.urls]
