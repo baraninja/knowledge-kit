@@ -11,7 +11,8 @@ anger för varje slutsats vilka uppgifter den bygger på.
 - `kp validate` kontrollerar att uppgifterna finns. Vilka fält som är uppgifts-ID anger typen med `fact_refs`.
 - `kp basis --record` noterar underlaget när du har kontrollerat slutsatsen. Ändras en uppgift under den varnar
   `kp validate`, och klienten ser det i svaret.
-- `search_weight: 1.3` på typen lyfter de samlade bilderna i sökningen.
+- `search_weight` på typen lyfter de samlade bilderna i sökningen. Prova med `kp test run` före och efter, eftersom
+  en högre vikt också kan tränga undan den uppgift som svarar på en smalare fråga.
 
 ## Evidens och förbehåll
 
@@ -28,7 +29,8 @@ avsändarens intresse. Har en översikt olika säkerhet för olika utfall anger 
 | Granska | `kp agent-review queue --parts N` delar upp uppgifterna så att varje källa läses av så få agenter som möjligt. |
 
 `kp merge` skriver ingenting om två versioner av samma uppgift har olika innehåll. Med `--base` vet kommandot vilken
-sida som har ändrat något. Manifestet slås inte ihop.
+sida som har ändrat något. Manifestet, mänskliga granskningar och borttagna uppgifter slås inte ihop. Kommandot säger
+till när en kopia har sådana.
 
 ## Oberoende AI-granskning
 

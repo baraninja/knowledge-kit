@@ -33,6 +33,11 @@
       "type": "string",
       "format": "date"
     },
+    "recorded_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When kp agent-review import wrote the record. It orders several rounds on the same day."
+    },
     "method": {
       "type": "string"
     },

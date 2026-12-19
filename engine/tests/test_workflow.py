@@ -338,3 +338,151 @@ def test_quotes_are_checked_against_page_and_provision(pkg_dir, capsys):
     edit(f, "2 §", "99 §")
     assert main(["verify-quotes", "-C", str(pkg_dir)]) == 0 and "står inte på provision 99 § utan på 2 §" in capsys.readouterr().out
     assert main(["verify-quotes", "--strict-places", "-C", str(pkg_dir)]) == 1
+
+
+# --- found in the independent review of 0.1.10 ---------------------------------------------------
+
+def test_merge_refuses_what_it_cannot_read_and_writes_nothing(pkg_dir, capsys):
+    copy = work_copy(pkg_dir, "c", "ny-c", "kalla-c", "https://example.org/c")
+    f = pkg_dir / "facts" / f"{FID}.md"
+    edit(f, "title: ", "title: Min rubrik: ")
+    before = f.read_text(encoding="utf-8")
+    assert main(["merge", str(copy), "--apply", "-C", str(pkg_dir)]) == 1 and "Rätta först" in capsys.readouterr().err
+    assert f.read_text(encoding="utf-8") == before and main(["diff", str(copy), "-C", str(pkg_dir)]) == 1
+    f.write_text((FIXTURE / "facts" / f"{FID}.md").read_text(encoding="utf-8"), encoding="utf-8")
+    s = copy / "sources.yaml"
+    s.write_text("".join("  " + ln if ln.strip() else ln for ln in s.read_text(encoding="utf-8").splitlines(True)), encoding="utf-8")
+    assert main(["merge", str(copy), "--apply", "-C", str(pkg_dir)]) == 1 and "första kolumnen" in capsys.readouterr().err
+
+
+def test_merge_renames_only_source_references(pkg_dir):
+    from kpkit.versions import _rename, _rename_fact
+    text = ("- id: oq-a\n  sources:\n    - lagen   # ok\n    - annan\n  topics:\n    - lagen\n"
+            "- id: oq-b\n  sources: [x, lagen, lagen-2]\n  observations:\n    - {source: lagen, value: lagen}\n    - source: 'lagen'\n")
+    out = _rename(text, {"lagen": "ny"})
+    assert out == ("- id: oq-a\n  sources:\n    - ny   # ok\n    - annan\n  topics:\n    - lagen\n"
+                   "- id: oq-b\n  sources: [x, ny, lagen-2]\n  observations:\n    - {source: ny, value: lagen}\n    - source: 'ny'\n")
+    assert _rename_fact("---\ncitations:\n  - source: lagen\n---\nsource: lagen\n", {"lagen": "ny"}).endswith("source: ny\n---\nsource: lagen\n")
+
+
+def test_merge_says_what_it_leaves_and_brings_the_text_copy(pkg_dir, capsys):
+    base, copy = pkg_dir.parent / "base", pkg_dir.parent / "c"
+    shutil.copytree(pkg_dir, base)
+    shutil.copytree(pkg_dir, copy)
+    (copy / "facts" / "helgdagar-aftnar.md").unlink()
+    (copy / "reviews" / FID).mkdir(parents=True)
+    (copy / "reviews" / FID / "x.json").write_text("{}", encoding="utf-8")
+    edit(copy / "sources.yaml", "edition: Ändrad", "edition: Senast ändrad")
+    snap = copy / "snapshots" / "sfs-1989-253.txt"
+    snap.write_text(snap.read_text(encoding="utf-8") + "\nNytt.\n", encoding="utf-8")
+    assert main(["merge", str(copy), "--base", str(base), "--apply", "-C", str(pkg_dir)]) == 0
+    out = capsys.readouterr().out
+    assert "1 mänskliga granskningar" in out and "helgdagar-aftnar" in out and not (pkg_dir / "reviews" / FID).exists()
+    assert (pkg_dir / "snapshots" / "sfs-1989-253.txt").read_text(encoding="utf-8").endswith("Nytt.\n")
+    (pkg_dir / "snapshots" / "sfs-1989-253.txt").write_text("annan", encoding="utf-8")
+    assert main(["merge", str(copy), "--base", str(copy), "-C", str(pkg_dir)]) == 0 and "textkopian" in capsys.readouterr().out
+
+
+def test_unified_source_brings_its_text_copy_when_the_package_has_none(pkg_dir):
+    a = work_copy(pkg_dir, "a", "ny-a", "kalla-a", "https://example.org/x")
+    b = work_copy(pkg_dir, "b", "ny-b", "kalla-b", "https://example.org/x")
+    (a / "snapshots" / "kalla-a.txt").unlink()
+    assert main(["merge", str(a), str(b), "--unify-sources", "--apply", "-C", str(pkg_dir)]) == 0
+    assert (pkg_dir / "snapshots" / "kalla-a.txt").read_text(encoding="utf-8") == "text"
+
+
+def test_basis_and_fact_types_keep_other_layouts_whole(pkg_dir, capsys):
+    m = pkg_dir / "knowledge-package.yaml"
+    edit(m, "fact_types:\n", 'fact_types:\n  bygger:\n    label: Bygger\n    fact_refs: ["based_on[]"]\n')
+    f = pkg_dir / "facts" / "bygger.md"
+    f.write_text("---\nid: bygger\ntype: bygger\ntitle: T\ntopics: [datum]\nvalue:\n  based_on: [datum-paskdagen]\ncitations:\n"
+                 '  - source: sfs-1989-253\n    locator: {kind: provision, value: "1 §"}\ncheck:\n    status: supported\n'
+                 "    checked_on: 2026-12-06\n    checked_by: agent\n---\nText.\n", encoding="utf-8")
+    for _ in range(2):
+        assert main(["basis", "--record", "-C", str(pkg_dir)]) == 0
+    d = load_package(pkg_dir).facts["bygger"].data
+    assert d["value"] == {"based_on": [FID]} and list(d["check"]["based_on"]) == [FID] and d["check"]["checked_by"] == "agent"
+    text = f.read_text(encoding="utf-8")
+    f.write_text(text.split("check:")[0] + "check: {status: supported, checked_on: 2026-12-06, checked_by: agent}\n---\nText.\n", encoding="utf-8")
+    before = f.read_text(encoding="utf-8")
+    assert main(["basis", "--record", "-C", str(pkg_dir)]) == 1 and f.read_text(encoding="utf-8") == before
+    head, _, rest = m.read_text(encoding="utf-8").partition("fact_types:\n")
+    types, sep, tail = rest.partition("review_policy:")
+    m.write_text(head + "fact_types:\n" + "".join("  " + ln for ln in types.splitlines(True)) + sep + tail, encoding="utf-8")
+    assert main(["fact-types", "finding", "finding", "--add", "-C", str(pkg_dir)]) == 0
+    assert {"finding", "bygger"} <= set(load_package(pkg_dir).manifest["fact_types"])
+
+
+def test_several_agent_rounds_on_one_day_keep_their_order(pkg_dir):
+    data = answer(pkg_dir)
+    for v in ("wrong", "ok", "wrong", "ok"):
+        data = {**data, "items": [{**i, "verdict": v, "comment": f"{v}."} for i in data["items"]], "reviewer": f"{v}-{len(load_package(pkg_dir).agent_reviews)}"}
+        import_round(load_package(pkg_dir), data, TODAY, apply=True)
+        assert summary(load_package(pkg_dir))["latest_verdicts"] == {v: 6}
+    assert summary(load_package(pkg_dir))["first_verdicts"] == {"wrong": 6}
+
+
+def test_agent_review_dates_and_broken_records(pkg_dir, capsys):
+    for bad in ("igår", "2099-01-01"):
+        with pytest.raises(AgentReviewError):
+            import_round(load_package(pkg_dir), {**answer(pkg_dir), "reviewed_on": bad}, TODAY)
+    (pkg_dir / "agent-reviews").mkdir()
+    (pkg_dir / "agent-reviews" / "x.json").write_text('{"items": 3}', encoding="utf-8")
+    assert not validate_package(load_package(pkg_dir), TODAY).ok
+    assert main(["show", FID, "-C", str(pkg_dir)]) == 0 and main(["agent-review", "status", "-C", str(pkg_dir)]) == 0
+
+
+def test_places_next_to_the_right_one_are_found():
+    pages = "[sida 4]\nfyra slutar\n\n[sida 5]\nfem börjar och slutar\n\n[sida 6]\nsex\n"
+    at = lambda q, v: check_place(q, {"kind": "page", "value": v}, pages)  # noqa: E731
+    assert at("fem börjar", "4") == at("fem börjar", "6") == {"place": "elsewhere", "found_at": "sida 5"}
+    assert at("fyra slutar fem", "4") == at("fyra slutar fem", "5") == {"place": "ok"} != at("fyra slutar fem", "6")
+    law = "1 § Ett.\n2 a § Två a.\n3 § Tre.\n"
+    prov = lambda q, v: check_place(q, {"kind": "provision", "value": v}, law)  # noqa: E731
+    assert prov("Två a.", "2a §") == {"place": "ok"} and prov("Tre.", "1 § och 3 §") is None and prov("Tre.", "1, 3 §") is None
+
+
+def test_answers_with_their_own_headings_are_kept_whole(tmp_path):
+    from kpkit.testing import read_answers
+    (tmp_path / "a.md").write_text("## q1\nEtt.\n\n## Slutsats\nTvå.\n\n## q2:\nTre.\n", encoding="utf-8")
+    assert read_answers([tmp_path / "a.md"], ["q1", "q2"]) == {"q1": "Ett.\n\n## Slutsats\nTvå.", "q2": "Tre."}
+
+
+def test_a_copy_or_a_broken_locked_file_is_not_printed(pkg_dir, tmp_path, capsys):
+    locked = write_cases(pkg_dir, "jamforelse/j.yaml", [{**CASES[0], "facts": ["datum-midsommardagen"]}])
+    main(["test", "lock", str(locked), "-C", str(pkg_dir)])
+    shutil.copy(locked, tmp_path / "kopia.yaml")
+    main(["test", "run", "--file", str(tmp_path / "kopia.yaml"), "-C", str(pkg_dir)])
+    bad = pkg_dir / "tests" / "ny.yaml"
+    bad.write_text("- id: q1\n  question: Hemlig: fråga: här\n", encoding="utf-8")
+    assert main(["test", "lock", str(bad), "-C", str(pkg_dir)]) == 1
+    out = "".join(capsys.readouterr())
+    assert "q1" not in out and "Hemlig" not in out and "rad 2" in out
+
+
+def test_odd_questions_and_answers_give_a_message(pkg_dir, tmp_path, capsys):
+    f = write_cases(pkg_dir, "fragor.yaml", [{"id": 1, "question": "Aftnar i kollektivavtal?", "notes": ["oq-aftnar-avtal"]}])
+    assert main(["test", "run", "-C", str(pkg_dir)]) == 0
+    assert main(["test", "questions", "--parts", "0", "--out", str(tmp_path / "q"), "-C", str(pkg_dir)]) == 0
+    (tmp_path / "n.json").write_text('{"x": "a"}', encoding="utf-8")
+    (tmp_path / "g.yaml").write_text("a: 1\n", encoding="utf-8")
+    assert main(["test", "tally", "--key", str(tmp_path / "n.json"), "--grades", str(tmp_path / "g.yaml"), "-C", str(pkg_dir)]) == 1
+    f.write_text("- {id: q, question: x, searches: påskdagen}\n", encoding="utf-8")
+    assert main(["test", "run", "-C", str(pkg_dir)]) == 1 and "searches ska vara en lista" in capsys.readouterr().err
+
+
+def test_article_fragments_of_html_and_formulas():
+    assert snapshot._to_text(b"<article><p>Hej<br>d&aring;</p></article>", "text/html", "utf-8")[1] == "html"
+    assert snapshot._to_text(b"<article><p>Hej<br></p></article>", "", "utf-8")[1] == "html"
+    xml = JATS.replace("<italic>kursiv</italic> text.", "(<italic>n</italic> = 3)<inline-formula><tex-math>\\documentclass</tex-math></inline-formula> som:"
+                       "<list><list-item><p>ett</p></list-item></list>")
+    assert "Text med (n = 3) som:\nett" in jats_to_text(xml)[0] and "documentclass" not in jats_to_text(xml)[0]
+
+
+def test_malformed_files_are_reported_and_do_not_crash(pkg_dir, capsys):
+    edit(pkg_dir / "facts" / "datum-paskdagen.md", "citations:", "citations: [sfs-1989-253]\nrelated_x:")
+    q = pkg_dir / "notes" / "open-questions.yaml"
+    q.write_text("- {question: Utan id, sources: 5}\n", encoding="utf-8")
+    assert len(validate_package(load_package(pkg_dir), TODAY).errors) >= 2
+    assert main(["show", "finns-inte", "-C", str(pkg_dir)]) == 2
+    assert main(["snapshot", "x", "--doi", "10.1234/x", "--file", "y", "-C", str(pkg_dir)]) == 2

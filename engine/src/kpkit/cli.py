@@ -144,7 +144,7 @@ def cmd_status(args) -> int:
 def cmd_show(args) -> int:
     from .query import _suggest
     pkg, today = _load(args)
-    notes = {n["id"]: n for n in [*pkg.conflicts, *pkg.open_questions]}
+    notes = {n["id"]: n for n in [*pkg.conflicts, *pkg.open_questions] if isinstance(n, dict) and "id" in n}
     code = 0
     for i, wanted in enumerate(args.id):
         if i:
@@ -566,6 +566,9 @@ def cmd_verify_quotes(args) -> int:
 
 
 def cmd_snapshot(args) -> int:
+    if args.doi and (args.file or args.url):
+        print("FEL: --doi kan inte kombineras med --file eller --url", file=sys.stderr)
+        return 2
     from .snapshot import SnapshotError, take_snapshot
     root = find_package_root(Path(args.package) if args.package else None)
     try:
@@ -702,6 +705,9 @@ def cmd_agent_review(args) -> int:
         if args.out:
             out = Path(args.out)
             out.mkdir(parents=True, exist_ok=True)
+            written = {f"granskning-del-{n}.md" for n in range(1, len(q["parts"]) + 1)}
+            if old := sorted(p.name for p in out.glob("granskning-del-*.md") if p.name not in written):
+                print(f"varning: {out} har filer från en tidigare kö, som inte gäller längre: {', '.join(old)}", file=sys.stderr)
             for n, part in enumerate(q["parts"], start=1):
                 f = out / f"granskning-del-{n}.md"
                 f.write_text(brief(pkg, part), encoding="utf-8", newline="\n")
@@ -716,7 +722,11 @@ def cmd_agent_review(args) -> int:
                   + (f" Anmärkningar att rätta först: {', '.join(q['open_remarks'])}" if q["open_remarks"] else ""))
         return 0
     try:
-        data = yaml.safe_load(Path(args.file).read_text(encoding="utf-8"))  # JSON is YAML too
+        text = Path(args.file).read_text(encoding="utf-8")
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            data = yaml.safe_load(text)
         rep = import_round(pkg, data, today, apply=args.apply)
     except (AgentReviewError, yaml.YAMLError, FileNotFoundError) as exc:
         print(f"FEL: {exc}", file=sys.stderr)
@@ -803,7 +813,8 @@ def cmd_test(args) -> int:
                 print(f)
             return 0
         if args.test_cmd == "blind":
-            _dump(t.blind(cases, t.read_answers([Path(p) for p in args.a]), t.read_answers([Path(p) for p in args.b]), Path(args.out), args.seed))
+            a, b = (t.read_answers([Path(p) for p in x], [c["id"] for c in cases]) for x in (args.a, args.b))
+            _dump(t.blind(cases, a, b, Path(args.out), args.seed))
             return 0
         if args.test_cmd == "tally":
             res = t.tally(cases, json.loads(Path(args.key).read_text(encoding="utf-8")),
@@ -814,7 +825,7 @@ def cmd_test(args) -> int:
     except ValidationFailed as exc:
         _print_report(exc.report, False)
         return 1
-    except (t.TestError, FileNotFoundError, yaml.YAMLError) as exc:
+    except (t.TestError, FileNotFoundError, yaml.YAMLError, json.JSONDecodeError) as exc:
         print(f"FEL: {exc}", file=sys.stderr)
         return 1
     if secret:

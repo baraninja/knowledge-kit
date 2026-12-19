@@ -117,13 +117,18 @@ def review_state(fact_id: str, current_fp: str, records: Iterable[dict[str, Any]
     }
 
 
+def agent_round_order(r: dict[str, Any]) -> tuple[str, str, str]:
+    """Several rounds on one day are common: review, correct, review again. The time of import then decides."""
+    return r["reviewed_on"], r.get("recorded_at") or "", r["id"]
+
+
 def agent_review_state(fact_id: str, current_fp: str, rounds: Iterable[dict[str, Any]]) -> dict[str, Any] | None:
     """What independent AI reviewers have said about one fact, or None if none has read it. It never changes the
     fact's status: only a human review can do that.
 
     state: ok or remark (the latest verdict on the current version), or changed (reviewed, but not this version)."""
     history = [{"review_id": r["id"], "reviewer": r["reviewer"], "reviewed_on": r["reviewed_on"], **it}
-               for r in sorted(rounds, key=lambda r: (r["reviewed_on"], r["id"])) for it in r["items"] if it["fact_id"] == fact_id]
+               for r in sorted(rounds, key=agent_round_order) for it in r["items"] if it["fact_id"] == fact_id]
     if not history:
         return None
     current = [h for h in history if h["fingerprint"] == current_fp]

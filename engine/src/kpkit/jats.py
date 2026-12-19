@@ -13,7 +13,9 @@ import xml.etree.ElementTree as ET
 SKIP = {"ref-list", "sub-article", "response", "processing-meta", "journal-meta", "contrib-group", "aff", "permissions", "custom-meta-group",
         "article-id", "pub-date", "history", "kwd-group", "funding-group", "counts", "object-id", "tex-math", "volume", "issue", "fpage", "lpage",
         "elocation-id", "pub-history", "author-notes", "article-categories", "related-article", "self-uri"}
-LINE = {"p", "title", "article-title", "subtitle", "caption", "label", "list-item", "disp-formula", "disp-quote", "def-item", "fn", "attrib"}
+INLINE = {"italic", "bold", "sup", "sub", "xref", "ext-link", "uri", "email", "sc", "underline", "monospace", "roman", "sans-serif", "strike",
+          "styled-content", "named-content", "inline-formula", "abbrev", "break", "fn-ref", "institution", "year", "surname", "given-names",
+          "inline-graphic", "target", "milestone-start", "milestone-end", "overline", "private-char", "chem-struct", "date-in-citation"}
 
 
 def is_jats(text: str) -> bool:
@@ -24,8 +26,13 @@ def _name(el: ET.Element) -> str:
     return el.tag.rsplit("}", 1)[-1] if isinstance(el.tag, str) else ""
 
 
+def _text(el: ET.Element) -> str:
+    """All text in an element, without the parts in SKIP, such as a formula's LaTeX source."""
+    return (el.text or "") + "".join(("" if _name(c) in SKIP else _text(c)) + (c.tail or "") for c in el)
+
+
 def _inline(el: ET.Element) -> str:
-    return re.sub(r"\s+", " ", "".join(el.itertext())).strip()
+    return re.sub(r"\s+", " ", _text(el)).strip()
 
 
 def _table(el: ET.Element) -> list[str]:
@@ -49,6 +56,7 @@ def _table(el: ET.Element) -> list[str]:
 
 
 def _walk(el: ET.Element, out: list[str], depth: int) -> None:
+    """Blocks become lines of their own. Running text, also around a list inside a paragraph, is kept together."""
     n = _name(el)
     if n in SKIP:
         return
@@ -58,16 +66,25 @@ def _walk(el: ET.Element, out: list[str], depth: int) -> None:
     if n == "title":
         out.extend(["", "#" * min(depth + 1, 6) + " " + _inline(el)])
         return
-    if n in LINE and not any(_name(c) in LINE | {"table", "table-wrap", "list", "fig"} for c in el.iter() if c is not el):
-        if text := _inline(el):
-            out.extend([text, ""] if n == "p" else [text])
-        return
-    if (el.text or "").strip():
-        out.append(re.sub(r"\s+", " ", el.text).strip())
+    run = el.text or ""
+
+    def flush() -> None:
+        if text := re.sub(r"\s+", " ", run).strip():
+            out.append(text)
+
     for child in el:
-        _walk(child, out, depth + (n in ("sec", "abstract", "body")))
-        if (child.tail or "").strip():
-            out.append(re.sub(r"\s+", " ", child.tail).strip())
+        name = _name(child)
+        if name in SKIP:
+            run += child.tail or ""
+        elif name in INLINE:
+            run += _text(child) + (child.tail or "")
+        else:
+            flush()
+            _walk(child, out, depth + (n in ("sec", "abstract", "body")))
+            run = child.tail or ""
+    flush()
+    if n == "p":
+        out.append("")
 
 
 def doi(text: str) -> str | None:

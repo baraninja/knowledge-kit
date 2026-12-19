@@ -11,11 +11,11 @@ import datetime as dt
 import json
 from typing import Any
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, FormatChecker
 
 from .loader import Package, load_schema
 from .reviews import agent_review_id
-from .rules import agent_review_state, fingerprint
+from .rules import agent_review_state, agent_round_order, fingerprint, parse_date
 
 FORMAT = "kp-agent-review/1"
 VERDICTS = {"ok": "håller", "imprecise": "oprecist", "misleading": "missvisande", "wrong": "fel", "not_assessable": "går inte att bedöma"}
@@ -86,19 +86,23 @@ def import_round(pkg: Package, data: dict[str, Any], today: dt.date, apply: bool
         fid = it.get("fact_id") if isinstance(it, dict) else None
         (unknown if fid not in st else keep if it.get("fingerprint") == st[fid]["fingerprint"] else stale).append(it)
     record = {"format": FORMAT, **{k: data[k] for k in ("reviewer", "independent", "method") if k in data},
-              "reviewed_on": data.get("reviewed_on") or today.isoformat(), "items": keep}
+              "reviewed_on": data.get("reviewed_on") or today.isoformat(),
+              "recorded_at": dt.datetime.now(dt.UTC).isoformat(), "items": keep}
     record["id"] = agent_review_id(record)
     rep: dict[str, Any] = {"id": record["id"], "items": len(keep), "stale": [i["fact_id"] for i in stale],
                            "unknown": [str((i or {}).get("fact_id") if isinstance(i, dict) else i) for i in unknown], "state": "empty"}
     if not keep:
         return rep
-    errs = sorted(Draft202012Validator(load_schema("agent-review.schema.json")).iter_errors(record), key=str)
+    errs = sorted(Draft202012Validator(load_schema("agent-review.schema.json"), format_checker=FormatChecker()).iter_errors(record), key=str)
     if errs:
         raise AgentReviewError("; ".join(f"{'/'.join(map(str, e.absolute_path)) or '(rot)'}: {e.message}" for e in errs[:5]))
+    if parse_date(record["reviewed_on"]) > today:
+        raise AgentReviewError("reviewed_on ligger i framtiden")
     rep["verdicts"] = {v: n for v in VERDICTS if (n := sum(1 for i in keep if i["verdict"] == v))}
-    path = pkg.root / "agent-reviews" / f"{record['id']}.json"
-    rep["file"], rep["state"] = pkg.rel(path), "already" if path.exists() else "new"
-    if apply and not path.exists():
+    same = next((r for r in pkg.agent_reviews if all(r.data.get(k) == record.get(k) for k in ("reviewer", "reviewed_on", "items"))), None)
+    path = same.path if same else pkg.root / "agent-reviews" / f"{record['id']}.json"
+    rep["id"], rep["file"], rep["state"] = path.stem, pkg.rel(path), "already" if same else "new"
+    if apply and not same:
         path.parent.mkdir(exist_ok=True)
         path.write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
         rep["state"] = "written"
@@ -111,7 +115,7 @@ def summary(pkg: Package) -> dict[str, Any]:
     first: dict[str, int] = {}
     latest: dict[str, int] = {}
     seen: dict[str, list[str]] = {}
-    for r in sorted((r.data for r in pkg.agent_reviews), key=lambda r: (r["reviewed_on"], r["id"])):
+    for r in sorted((r.data for r in pkg.agent_reviews), key=agent_round_order):
         for it in r["items"]:
             if it["fact_id"] in st:
                 seen.setdefault(it["fact_id"], []).append(it["verdict"])

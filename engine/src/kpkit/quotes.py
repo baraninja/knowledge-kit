@@ -114,18 +114,22 @@ def check_place(quote: str, locator: dict[str, Any], text: str) -> dict[str, str
         pages = _pages(text)
         if not pages:
             return None
-        first, last = int(m.group(1)), int(m.group(2) or m.group(1))
-        near = "\n".join(pages.get(str(i), "") for i in range(first, last + 2))  # a quote may go on to the next page
-        if find_quote(quote, near) != "not_found":
+        wanted = range(int(m.group(1)), int(m.group(2) or m.group(1)) + 1)
+        at = [(int(n),) for n, t in pages.items() if find_quote(quote, t) != "not_found"]
+        if not at:  # the quote may go on from one page to the next
+            at = [(int(n), int(n) + 1) for n, t in pages.items() if find_quote(quote, t + "\n" + pages.get(str(int(n) + 1), "")) != "not_found"]
+        if any(p in wanted for span in at for p in span):
             return {"place": "ok"}
-        at = next((f"sida {n}" for n, t in pages.items() if find_quote(quote, t + "\n" + pages.get(str(int(n) + 1), "")) != "not_found"), None)
-        return {"place": "elsewhere", **({"found_at": at} if at else {})}
+        return {"place": "elsewhere", **({"found_at": "sida " + "–".join(map(str, at[0]))} if at else {})}
     if locator.get("kind") == "provision" and (m := _WANTED.match(value)):
+        if value.count("§") > 1 or re.search(r"\d(?: ?[a-z])? ?(?:,|och|eller|[-–]) ?\d", value):
+            return None  # several provisions
         provisions = _provisions(text)
+        num = lambda n: re.sub(r"\s", "", n or "")  # 2a and 2 a are the same  # noqa: E731
         if len(provisions) < 2:  # not a law text, or a copy without its structure
             return None
         chapters = {c for c, _, _ in provisions if c}
-        same = [t for c, s, t in provisions if s == m.group(2) and (not m.group(1) or not chapters or c == m.group(1))]
+        same = [t for c, s, t in provisions if num(s) == num(m.group(2)) and (not m.group(1) or not chapters or num(c) == num(m.group(1)))]
         if any(find_quote(quote, t) != "not_found" for t in same):
             return {"place": "ok"}
         at = next((f"{c + ' kap. ' if c else ''}{s} §" for c, s, t in provisions if find_quote(quote, t) != "not_found"), None)

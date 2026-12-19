@@ -12,11 +12,14 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import hashlib
 import io
 import json
 import os
 import re
 import ssl
+import sys
+import tempfile
 import time
 import urllib.parse
 import urllib.request
@@ -149,10 +152,12 @@ def _to_text(data: bytes, ctype: str, charset: str, name: str = "") -> tuple[str
     if ctype == "application/pdf" or data[:5] == b"%PDF-":
         return pdf_to_text(data), "pdf"
     text = data.decode(charset, errors="replace")
-    if is_jats(text):
+    if "html" not in ctype and is_jats(text):
         try:
             out, has_body = jats_to_text(text)
         except (ValueError, SyntaxError) as exc:  # ElementTree's ParseError is a SyntaxError
+            if "xml" not in ctype and not text.lstrip("\ufeff \r\n").startswith("<?xml"):
+                return html_to_text(text), "html"
             raise SnapshotError(f"artikelns XML går inte att läsa: {exc}") from exc
         if not has_body:
             raise SnapshotError("arkivet ger bara titel och sammanfattning, inte artikelns fulltext")
@@ -216,7 +221,7 @@ def _log(root: Path, source_id: str, origin: str, kind: str, text: str) -> None:
     entry = {"from": origin, "content_type": kind, "content_hash": content_hash(text),
              "fetched_on": dt.date.today().isoformat(), "kp_version": __version__}
     (root / LOG).parent.mkdir(parents=True, exist_ok=True)
-    with _locked(root / LOG):
+    with locked(root / LOG):
         log = read_log(root)
         log[source_id] = entry
         tmp = (root / LOG).with_suffix(f".{os.getpid()}.tmp")
@@ -225,26 +230,30 @@ def _log(root: Path, source_id: str, origin: str, kind: str, text: str) -> None:
 
 
 @contextlib.contextmanager
-def _locked(path: Path, wait: float = 20.0) -> Iterator[None]:
+def locked(path: Path) -> Iterator[None]:
     """Several kp snapshot at once, from agents working in parallel, must not overwrite each other's log entries.
-    A lock file works the same on every system. One left behind by a stopped process is taken over after a while."""
-    lock = path.with_name(path.name + ".lock")
-    start = time.monotonic()
-    while True:
-        try:
-            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-            break
-        except (FileExistsError, PermissionError) as exc:  # Windows: PermissionError while the other process removes it
-            if time.monotonic() - start > wait:
-                if isinstance(exc, PermissionError) and not lock.exists():
-                    raise
-                lock.unlink(missing_ok=True)
-                start = time.monotonic()
-            time.sleep(0.02)
-    try:
-        yield
-    finally:
-        lock.unlink(missing_ok=True)
+    The operating system holds the lock and lets go of it when a process stops, however it stops. The lock file is
+    kept outside the package."""
+    name = hashlib.sha256(str(path.resolve()).encode()).hexdigest()[:20]
+    with (Path(tempfile.gettempdir()) / f"kp-{getattr(os, 'getuid', lambda: 0)()}-{name}.lock").open("a+b") as f:
+        if sys.platform == "win32":
+            import msvcrt
+            while True:
+                try:
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.02)
+            try:
+                yield
+            finally:
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX)
+            yield
 
 
 def read_file(path: Path) -> tuple[str, str]:
@@ -278,7 +287,7 @@ def take_snapshot(root: Path, source_id: str, url: str | None = None, force: boo
                             "Är det källans hela text kör du igen med --accept-short")
     unread = text.count(UNREAD) if kind == "pdf" else 0
     extra = {**({"unread_pages": unread} if unread else {}),
-             **({"short": True} if kind in ("html", "pdf") and len(text) < SHORT and not accept_short else {})}
+             **({"short": True} if kind in ("html", "pdf") and len(re.sub(r"\[sida \d+\]\s*", "", text)) < SHORT and not accept_short else {})}
     if path.exists():
         same = content_hash(path.read_text(encoding="utf-8")) == content_hash(text)
         if same:

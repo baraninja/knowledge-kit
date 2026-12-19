@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from jsonschema import Draft202012Validator
 
 MANIFEST = "knowledge-package.yaml"
 
@@ -166,10 +167,15 @@ def load_package(root: Path) -> Package:
             continue
         pkg.facts[fid or path.stem] = fact
 
+    agent_schema = Draft202012Validator(load_schema("agent-review.schema.json"))
     for folder, into in (("reviews", pkg.reviews), ("agent-reviews", pkg.agent_reviews)):
         for path in sorted((root / folder).rglob("*.json")):
             try:
-                into.append(ReviewRecord(path=path, data=json.loads(path.read_text(encoding="utf-8"))))
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if folder == "agent-reviews" and (err := next(agent_schema.iter_errors(data), None)):
+                    pkg.load_errors.append(f"{path.relative_to(root)}: {'/'.join(map(str, err.absolute_path)) or '(rot)'}: {err.message}")
+                    continue
+                into.append(ReviewRecord(path=path, data=data))
             except json.JSONDecodeError as exc:
                 pkg.load_errors.append(f"{path.relative_to(root)}: ogiltig JSON: {exc}")
     return pkg

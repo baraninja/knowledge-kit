@@ -31,6 +31,8 @@ def open_version(pkg: Package, ref: str) -> Iterator[Package]:
     if (folder / MANIFEST).exists():
         yield load_package(folder)
         return
+    if not shutil.which("git"):
+        raise VersionError(f"{ref!r} är ingen paketmapp, och git är inte installerat")
     git = ["git", "-C", str(pkg.root)]
     prefix = subprocess.run([*git, "rev-parse", "--show-prefix"], capture_output=True, encoding="utf-8")
     top = subprocess.run([*git, "rev-parse", "--show-toplevel"], capture_output=True, encoding="utf-8")
@@ -48,6 +50,8 @@ def open_version(pkg: Package, ref: str) -> Iterator[Package]:
 def diff(old: Package, new: Package) -> dict[str, Any]:
     """Facts that are new, changed or removed, going by what they say and cite (their fingerprint), and the facts that
     build on a changed one. Changes in topics, search words or check dates are not changes in the fact."""
+    _readable(old, "Den äldre versionen")
+    _readable(new, "Den nyare versionen")
     a = {i: fingerprint(f, old.source_index()) for i, f in old.facts.items()}
     b = {i: fingerprint(f, new.source_index()) for i, f in new.facts.items()}
     changed = []
@@ -107,16 +111,40 @@ def _blocks(path: Path) -> tuple[str, dict[str, str]]:
         if not isinstance(item, list) or len(item) != 1 or not isinstance(item[0], dict) or not item[0].get("id"):
             raise VersionError(f"{path}: en post saknar id")
         out[item[0]["id"]] = p if p.endswith("\n") else p + "\n"
+    if len(out) != len(yaml.safe_load(text) or []):
+        raise VersionError(f"{path}: varje post ska börja med \"- \" i första kolumnen och ha ett eget id")
     return parts[0], out
 
 
 def _rename(text: str, ids: dict[str, str]) -> str:
-    """Point source references (source:, preferred_source:, and entries in sources/included lists) to another id."""
-    for old, new in ids.items():
-        text = re.sub(rf"(?m)(\b(?:source|preferred_source):\s*['\"]?){re.escape(old)}(?=['\"]?\s*(?:[,}}\n]|$))", rf"\g<1>{new}", text)
-        text = re.sub(rf"(?ms)(^\s*(?:- )?(?:sources|included):\s*\[[^\]]*?)(?<![\w-]){re.escape(old)}(?![\w-])", rf"\g<1>{new}", text)
-        text = re.sub(rf"(?m)^(\s+- ){re.escape(old)}\s*$", rf"\g<1>{new}", text)
-    return text
+    """Point source references to another id: source:, preferred_source:, and the lists sources: and included:."""
+    if not ids:
+        return text
+    swap = lambda m: m.group(1) + ids.get(m.group(2), m.group(2))  # noqa: E731
+    out, in_list = [], False
+    for line in text.splitlines(keepends=True):
+        if re.match(r"\s*(?:- )?(?:sources|included):[ \t]*(?:#.*)?$", line):
+            in_list = True
+        elif in_list and re.match(r"\s*- ", line) and not re.match(r"\s*- [\w-]+:", line):
+            line = re.sub(r"^(\s*- ['\"]?)([a-z0-9][a-z0-9-]*)(?=['\"]?\s*(?:#|$))", swap, line)
+        elif line.strip():
+            in_list = False
+        line = re.sub(r"(\b(?:source|preferred_source):\s*['\"]?)([a-z0-9][a-z0-9-]*)(?=['\"]?\s*(?:[,}]|#|$))", swap, line)
+        out.append(re.sub(r"\b(?:sources|included):\s*\[[^\]]*\]", lambda m: re.sub(r"([\[,]\s*['\"]?)([a-z0-9][a-z0-9-]*)", swap, m.group(0)), line))
+    return "".join(out)
+
+
+def _rename_fact(text: str, ids: dict[str, str]) -> str:
+    """As _rename, in the frontmatter only: the statement is left alone."""
+    head, sep, body = text[3:].partition("\n---")
+    return text[:3] + _rename(head, ids) + sep + body
+
+
+def _readable(pkg: Package, what: str) -> Package:
+    """What cannot be read looks as if it were missing, so a comparison would be wrong and a merge could write over it."""
+    if pkg.load_errors:
+        raise VersionError(f"{what} går inte att läsa i sin helhet. Rätta först: {pkg.load_errors[0]}")
+    return pkg
 
 
 def merge(target: Package, copies: list[Path], base: Package | None = None, unify: bool = False, apply: bool = False) -> dict[str, Any]:
@@ -126,14 +154,17 @@ def merge(target: Package, copies: list[Path], base: Package | None = None, unif
     one side has changed it. Nothing is written while there are conflicts, or without apply."""
     rep: dict[str, Any] = {"added": {}, "updated": {}, "conflicts": [], "same_source": [], "snapshots": [], "state": "dry_run"}
     root = target.root
+    _readable(target, "Paketet")
+    if base:
+        _readable(base, "Versionen i --base")
     facts = {i: f.path.read_text(encoding="utf-8") for i, f in target.facts.items()}
     base_facts = {i: f.path.read_text(encoding="utf-8") for i, f in base.facts.items()} if base else {}
     files = {name: _blocks(root / name) for name in LISTS}
     files = {n: (h, dict(b)) for n, (h, b) in files.items()}
     base_files = {name: _blocks(base.root / name)[1] if base else {} for name in LISTS}
-    places = {same_place(s["url"]): s["id"] for s in target.sources}
+    places = {same_place(s["url"]): s["id"] for s in target.sources if s.get("url")}
     write: dict[Path, str] = {}
-    copy: list[tuple[Path, Path]] = []
+    copy: list[tuple[Path, Path, Path, str]] = []
 
     def take(kind: str, iid: str, mine: str | None, theirs: str, before: str | None, where: str) -> bool:
         mine, theirs, before = (None if t is None else t.strip() if kind == "facts" else yaml.safe_load(t) for t in (mine, theirs, before))
@@ -149,14 +180,15 @@ def merge(target: Package, copies: list[Path], base: Package | None = None, unif
                                  "reason": "borttagen i paketet men ändrad i kopian" if mine is None else "olika innehåll i paketet och kopian"})
         return False
 
+    def left(folder: Path, what: str) -> None:
+        rep.setdefault("not_merged", []).append({"copy": str(folder), "what": what})
+
     for folder in copies:
-        pkg = load_package(folder)
-        if pkg.load_errors:
-            raise VersionError(f"{folder}: {pkg.load_errors[0]}")
+        pkg = _readable(load_package(folder), str(folder))
         if pkg.root == root:
             raise VersionError("arbetskopian är samma mapp som paketet")
         rename: dict[str, str] = {}
-        for s in pkg.sources:
+        for s in (s for s in pkg.sources if s.get("url")):
             have = places.get(same_place(s["url"]))
             if have and have != s["id"]:
                 rep["same_source"].append({"id": s["id"], "existing": have, "url": s["url"], "copy": str(folder)})
@@ -172,15 +204,24 @@ def merge(target: Package, copies: list[Path], base: Package | None = None, unif
                 if take(name, iid, files[name][1].get(iid), block, base_files[name].get(iid), str(folder)):
                     files[name][1][iid] = block
         for iid, f in pkg.facts.items():
-            text = _rename(f.path.read_text(encoding="utf-8"), rename)
+            text = _rename_fact(f.path.read_text(encoding="utf-8"), rename)
             if take("facts", iid, facts.get(iid), text, base_facts.get(iid), str(folder)):
                 facts[iid] = text
                 write[root / "facts" / f"{iid}.md"] = text
         for sub in ("snapshots", "agent-reviews"):
             for p in sorted((pkg.root / sub).glob("[!.]*")):
-                if p.is_file() and p.stem not in rename and not (root / sub / p.name).exists():
-                    copy.append((p, root / sub / p.name))
-                    rep["snapshots" if sub == "snapshots" else "agent_reviews"] = [*rep.get("snapshots" if sub == "snapshots" else "agent_reviews", []), p.stem]
+                dst = root / sub / (rename.get(p.stem, p.stem) + p.suffix)
+                if not p.is_file() or any(c[1] == dst for c in copy):
+                    continue
+                if not dst.exists() or sub == "snapshots" and dst.stem in rep["updated"].get("sources.yaml", []) and p.read_bytes() != dst.read_bytes():
+                    copy.append((p, dst, pkg.root, p.stem))
+                    rep.setdefault(sub.replace("-", "_"), []).append(dst.stem)
+                elif sub == "snapshots" and p.stem not in rename and p.read_bytes() != dst.read_bytes():
+                    left(folder, f"textkopian {p.name} skiljer sig från paketets")
+        if n := sum(1 for p in (pkg.root / "reviews").rglob("*.json") if not (root / p.relative_to(pkg.root)).exists()):
+            left(folder, f"{n} mänskliga granskningar. För in dem med kp review import")
+        if gone := sorted(set(base_facts) & set(facts) - set(pkg.facts)):
+            left(folder, f"borttagna uppgifter som finns kvar i paketet: {', '.join(gone)}")
         if pkg.manifest != target.manifest and (base is None or pkg.manifest != base.manifest):
             rep.setdefault("manifest_differs", []).append(str(folder))
     for name in LISTS:
@@ -194,23 +235,21 @@ def merge(target: Package, copies: list[Path], base: Package | None = None, unif
         for path, text in write.items():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8", newline="\n")
-        for src, dst in copy:
+        for src, dst, _, _ in copy:
             dst.parent.mkdir(parents=True, exist_ok=True)
-            if not dst.exists():
-                shutil.copy2(src, dst)
-        _merge_logs(root, [Path(c) for c in copies])
+            shutil.copy2(src, dst)
+        _merge_logs(root, [(c[2], c[3], c[1].stem) for c in copy if c[1].parent.name == "snapshots"])
         rep["state"] = "written"
     return rep
 
 
-def _merge_logs(root: Path, copies: list[Path]) -> None:
-    from .snapshot import LOG, _locked, read_log
-    logs = [read_log(c) for c in copies]
-    if any(logs):
-        (root / LOG).parent.mkdir(parents=True, exist_ok=True)
-        with _locked(root / LOG):
-            merged = {k: v for log in logs for k, v in log.items() if (root / "snapshots" / f"{k}.txt").exists()} | read_log(root)
-            (root / LOG).write_text(json.dumps(merged, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+def _merge_logs(root: Path, copied: list[tuple[Path, str, str]]) -> None:
+    """The log entries of the text copies that were brought in: (work copy, id there, id here)."""
+    from .snapshot import LOG, locked, read_log
+    new = {here: log[there] for folder, there, here in copied if there in (log := read_log(folder))}
+    if new:
+        with locked(root / LOG):
+            (root / LOG).write_text(json.dumps(read_log(root) | new, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
 
 
 def render_merge(r: dict[str, Any]) -> str:
@@ -220,6 +259,8 @@ def render_merge(r: dict[str, Any]) -> str:
             lines.append(f"{label} i {kind}: {len(ids)} ({', '.join(ids[:8])}{' …' if len(ids) > 8 else ''})")
     for s in r["same_source"]:
         lines.append(f"Samma adress under två ID: {s['id']} i {s['copy']} är {s['existing']} i paketet ({s['url']}). Med --unify-sources används det befintliga.")
+    for x in r.get("not_merged", []):
+        lines.append(f"Förs inte in från {x['copy']}: {x['what']}")
     for c in r.get("manifest_differs", []):
         lines.append(f"Manifestet skiljer sig i {c}. Det slås inte ihop: för in ändringarna för hand.")
     for c in r["conflicts"]:

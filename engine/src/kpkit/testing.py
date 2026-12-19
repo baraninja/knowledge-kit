@@ -35,13 +35,21 @@ class TestError(ValueError):
 def read_cases(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         raise TestError(f"{path} finns inte")
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or []
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or []
+    except yaml.YAMLError as exc:  # its own message quotes the line, and the file may be locked
+        mark = getattr(exc, "problem_mark", None)
+        raise TestError(f"{path}: ogiltig YAML" + (f" på rad {mark.line + 1}" if mark else "")) from None
     seen: set[str] = set()
     if not isinstance(data, list):
         raise TestError(f"{path}: filen ska vara en lista med frågor")
     for i, c in enumerate(data, start=1):
         if not isinstance(c, dict) or not c.get("id") or not c.get("question"):
             raise TestError(f"{path}: fråga {i} saknar id eller question")
+        c["id"] = str(c["id"])
+        for k in ("searches", "facts", "notes", "must", "must_not"):
+            if c.get(k) is not None and not isinstance(c[k], list):
+                raise TestError(f"{path}: fråga {i}: {k} ska vara en lista")
         if c["id"] in seen:
             raise TestError(f"{path}: ID {c['id']!r} förekommer mer än en gång")
         seen.add(c["id"])
@@ -58,12 +66,16 @@ def locks(root: Path) -> list[dict[str, Any]]:
             if m := re.match(r"^([0-9a-f]{64})\s+\*?(.+)$", line.strip()):
                 f = lock.parent / m.group(2)
                 state = "missing" if not f.exists() else "same" if hashlib.sha256(f.read_bytes()).hexdigest() == m.group(1) else "changed"
-                out.append({"file": f.relative_to(root).as_posix(), "state": state})
+                out.append({"file": f.relative_to(root).as_posix(), "state": state, "sha256": m.group(1)})
     return out
 
 
 def is_locked(root: Path, path: Path) -> bool:
-    return path.resolve() in {(root / x["file"]).resolve() for x in locks(root)}
+    """Whether it is a locked file, also under another spelling, through a link or as a copy."""
+    if not path.exists():
+        return False
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    return any(x["sha256"] == digest or (f := root / x["file"]).exists() and f.samefile(path) for x in locks(root))
 
 
 def lock(root: Path, path: Path) -> str:
@@ -110,7 +122,7 @@ def run(export: dict[str, Any], cases: list[dict[str, Any]], today: dt.date, top
         want, want_notes = list(c.get("facts") or []), list(c.get("notes") or [])
         unknown = [i for i in want if i not in facts] + [i for i in want_notes if i not in notes]
         row: dict[str, Any] = {"id": c["id"], "missing": [], "missing_notes": [], "unknown": unknown}
-        if want and not unknown:
+        if (want or want_notes) and not unknown:
             queries = c.get("searches") or [c["question"]]
             seen: set[str] = set()
             seen_notes: set[str] = set()
@@ -118,16 +130,17 @@ def run(export: dict[str, Any], cases: list[dict[str, Any]], today: dt.date, top
                 hits = search(export, today, q)[:top]
                 seen |= {f["id"] for f in hits} | {r for f in hits for r in f.get("builds_on") or []}
                 seen_notes |= {n["id"] for n in search_notes(export, q)} | {n for f in hits for n in f["conflicts"] + f["open_questions"]}
-                if c.get("searches"):
+                if want and c.get("searches"):
                     by_search.append(_ranks(export, today, q, want))
-            by_question.append(_ranks(export, today, c["question"], want))
+            if want:
+                by_question.append(_ranks(export, today, c["question"], want))
             row["missing"] = [i for i in want if i not in seen]
             row["missing_notes"] = [i for i in want_notes if i not in seen_notes]
-        elif not want and not c.get("outside") and not want_notes:
+        elif not unknown and not c.get("outside"):
             row["nothing_expected"] = True
-        row["ok"] = not (unknown or row["missing"])
+        row["ok"] = not (unknown or row["missing"] or not want and row["missing_notes"])
         results.append(row)
-    return {"cases": len(results), "with_facts": sum(1 for c in cases if c.get("facts")), "ok": sum(r["ok"] for r in results), "top": top, "searches": _figures(by_search),
+    return {"cases": len(results), "with_facts": sum(1 for c in cases if c.get("facts") or c.get("notes")), "ok": sum(r["ok"] for r in results), "top": top, "searches": _figures(by_search),
             "questions": _figures(by_question), "results": results}
 
 
@@ -136,7 +149,7 @@ def render(r: dict[str, Any], secret: bool = False) -> str:
     lines = [f"{n - failed} av {n} frågor med angivna uppgifter hittar dem bland de {r['top']} första träffarna."
              if n else "Ingen fråga anger facts, så sökningen är inte provad."]
     if r["cases"] > n:
-        lines.append(f"{r['cases'] - n} frågor saknar angivna uppgifter och prövas bara genom svaren (kp test questions).")
+        lines.append(f"{r['cases'] - n} {'fråga' if r['cases'] - n == 1 else 'frågor'} saknar angivna uppgifter och prövas bara genom svaren (kp test questions).")
     for key, label in (("searches", "Angivna sökningar"), ("questions", "Hela frågan som sökning")):
         if f := r[key]:
             lines.append(f"{label} ({f['searches']}): {f['recall_5']:.0%} av uppgifterna bland de 5 första, {f['recall_10']:.0%} bland de 10 första, MRR {f['mrr']:.2f}")
@@ -160,7 +173,8 @@ def questions_only(cases: list[dict[str, Any]], out: Path, parts: int = 1) -> li
     """Files with only id and question, for the agents that answer: they must not see what a good answer has."""
     out.mkdir(parents=True, exist_ok=True)
     files = []
-    for n in range(max(1, min(parts, len(cases)))):
+    parts = max(1, min(parts, len(cases)))
+    for n in range(parts):
         f = out / (f"fragor-{n + 1}.yaml" if parts > 1 else "fragor.yaml")
         f.write_text(yaml.safe_dump([{"id": c["id"], "question": c["question"]} for c in cases[n::parts]],
                                     allow_unicode=True, sort_keys=False, width=200), encoding="utf-8", newline="\n")
@@ -168,11 +182,12 @@ def questions_only(cases: list[dict[str, Any]], out: Path, parts: int = 1) -> li
     return files
 
 
-def read_answers(paths: list[Path]) -> dict[str, str]:
-    """Answers in Markdown: one heading, ## <id>, per question."""
+def read_answers(paths: list[Path], ids: list[str]) -> dict[str, str]:
+    """Answers in Markdown: one heading, ## <id>, per question. Other headings belong to the answer."""
+    head = rf"^##[ \t]+`?({'|'.join(re.escape(i) for i in sorted(ids, key=len, reverse=True))})`?[ \t:]*$"
     out: dict[str, str] = {}
     for p in paths:
-        for m in re.finditer(r"(?ms)^##[ \t]+([\w-]+)[^\n]*\n(.*?)(?=^##[ \t]+[\w-]+|\Z)", p.read_text(encoding="utf-8")):
+        for m in re.finditer(rf"(?ms){head}\n?(.*?)(?={head}|\Z)", p.read_text(encoding="utf-8")):
             out[m.group(1)] = m.group(2).strip()
     return out
 
@@ -220,6 +235,9 @@ def blind(cases: list[dict[str, Any]], a: dict[str, str], b: dict[str, str], out
 def tally(cases: list[dict[str, Any]], key: dict[str, str], grades: list[list[dict[str, Any]]]) -> dict[str, Any]:
     """Sums per version, grader and category. Never per question."""
     empty = lambda: {"a": dict.fromkeys(GRADES, 0), "b": dict.fromkeys(GRADES, 0), "better": {"a": 0, "b": 0, "equal": 0}}  # noqa: E731
+    if not all(isinstance(g, list) and all(isinstance(x, dict) for x in g) for g in grades) or set(key) != {c["id"] for c in cases}:
+        raise TestError("nyckeln eller en bedömning har fel form, eller hör till en annan frågefil")
+    grades = [[{**x, "id": str(x.get("id"))} for x in g] for g in grades]
     category = {c["id"]: c.get("category") or c.get("kind") or "övrigt" for c in cases}
     graders, cats, seen = [], {}, {}
     for n, g in enumerate(grades, start=1):

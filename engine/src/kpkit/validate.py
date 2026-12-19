@@ -65,7 +65,8 @@ def _shared_studies(fact: Fact, refs: list[str], pkg: Package, sources: dict[str
     d = fact.data
     if d["check"].get("basis") != "synthesis" and not refs:
         return None
-    cited = {c["source"] for f in [fact, *(pkg.facts[r] for r in refs if r in pkg.facts)] for c in f.data.get("citations") or []}
+    cited = {c["source"] for f in [fact, *(pkg.facts[r] for r in refs if r in pkg.facts)]
+             for c in _dicts(f.data.get("citations")) if isinstance(c.get("source"), str)}
     by: dict[str, list[str]] = {}
     for sid in sorted(cited):
         for study in _studies(sources.get(sid)):
@@ -125,7 +126,8 @@ def validate_package(pkg: Package, today: dt.date) -> Report:
     # Facts
     fv = _validator("fact.schema.json")
     cited_sources: set[str] = set()
-    fingerprints = {fid: fingerprint(f, sources) for fid, f in pkg.facts.items()}
+    # A malformed fact gets its schema error below; it has no fingerprint to compare with.
+    fingerprints = {fid: fingerprint(f, sources) for fid, f in pkg.facts.items() if fv.is_valid(f.data)}
     for _key, fact in sorted(pkg.facts.items()):
         name = pkg.rel(fact.path)
         d = fact.data
@@ -201,7 +203,8 @@ def validate_package(pkg: Package, today: dt.date) -> Report:
             rep.warnings.append(f"{name}: granskningsdatumet {rb} har passerat – kontrollera mot källan igen")
 
     in_notes = {s for it in [*_dicts(pkg.open_questions), *_dicts(pkg.conflicts), *_dicts(pkg.watch)]
-                for s in [*(it.get("sources") or []), it.get("source"), *(o.get("source") for o in _dicts(it.get("observations")))]}
+                for s in [*(it["sources"] if isinstance(it.get("sources"), list) else []), it.get("source"), *(o.get("source") for o in _dicts(it.get("observations")))]
+                if isinstance(s, str)}
     for sid in sorted(set(sources) - cited_sources - in_notes):
         rep.warnings.append(f"sources.yaml: källan {sid!r} används inte av någon uppgift")
 
