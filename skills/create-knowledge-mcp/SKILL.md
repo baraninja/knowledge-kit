@@ -1,6 +1,6 @@
 ---
 name: create-knowledge-mcp
-description: Kopplar en skrivskyddad MCP-server (search_facts, get_fact, get_source, get_package_info) till ett befintligt kunskapspaket, alltså en mapp med knowledge-package.yaml. Validerar och bygger exporten, skriver en flyttbar post i paketets .mcp.json utan att dubblera eller skriva över, och provkör servern med riktiga MCP-anrop. Använd bara när användaren uttryckligen ber om att koppla, sätta upp eller provköra MCP för ett kunskapspaket, inte för andra MCP-servrar.
+description: Kopplar en skrivskyddad MCP-server (search_facts, get_fact, get_source, get_note, get_package_info) till ett befintligt kunskapspaket, alltså en mapp med knowledge-package.yaml. Validerar och bygger exporten, skriver en flyttbar post i paketets .mcp.json utan att dubblera eller skriva över, och provkör servern med riktiga MCP-anrop. Använd bara när användaren uttryckligen ber om att koppla, sätta upp eller provköra MCP för ett kunskapspaket, inte för andra MCP-servrar.
 argument-hint: <paketsökväg>
 allowed-tools: Bash(kp *) Read
 ---

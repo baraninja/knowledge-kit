@@ -66,7 +66,7 @@ the links and `kp` but leaves your packages alone. Start a new Claude Code sessi
 five commands show up.
 
 Only need the engine, for example in CI?
-`uv tool install "git+https://github.com/baraninja/knowledge-kit@v0.1.9#subdirectory=engine"`.
+`uv tool install "git+https://github.com/baraninja/knowledge-kit@v0.1.10#subdirectory=engine"`.
 
 ### 2. Create a package from your sources
 
@@ -116,7 +116,7 @@ Fix facts marked wrong or unclear with `/create-knowledge-package ./my-package`,
 ```
 
 This adds a read-only server, `kp-<id>`, to the package's `.mcp.json` and tests it with real MCP calls.
-The server has four tools: `search_facts`, `get_fact`, `get_source` and `get_package_info`. Every answer
+The server has five tools: `search_facts`, `get_fact`, `get_source`, `get_note` and `get_package_info`. Every answer
 carries the citations, the review status and the edition ID, so you can always see which content a user
 got.
 
@@ -157,7 +157,10 @@ kp review import <file> [--apply]       kp review-web [--port N | --check | --si
 kp mcp | mcp-config [--write] | mcp-check   kp mcp-http [--export-dir <dir>] [--port N]
 kp package copilot|claude-plugin|remote-mcp kp check-delivery <delivery> [--docker]
 kp recheck queue | brief <source> | import <file> [--apply] [--markdown]
-kp upgrade-template [--ref <tag>] [--apply]
+kp upgrade-template [--ref <tag>] [--apply]   kp fact-types [<name> …] [--add]
+kp diff <tag|dir>                       kp merge <copy> … [--base <tag|dir>] [--apply]
+kp basis [<id>] [--record]              kp agent-review queue | import <file> | status
+kp test run | lock | questions | blind | tally
 ```
 
 The package format is described in the template's

@@ -54,7 +54,7 @@ sökvägen: `./install.sh <mallens-sökväg>` eller `install.ps1 -Template <sök
 bort länkarna och `kp`, men rör inga paket.
 
 Behöver du bara motorn, till exempel i CI, räcker
-`uv tool install "git+https://github.com/baraninja/knowledge-kit@v0.1.9#subdirectory=engine"`.
+`uv tool install "git+https://github.com/baraninja/knowledge-kit@v0.1.10#subdirectory=engine"`.
 
 Skriptet kan köras igen utan att något dubbleras. En befintlig skill med samma namn som inte är vår
 länk lämnas orörd. Starta en ny Claude Code-session för att se kommandona.
@@ -101,12 +101,24 @@ kp verify-quotes [--allow-missing]       kp review import <fil> [--apply]
 kp review-web [--port N | --check | --site <mapp>]
 kp mcp | mcp-config [--write] [--absolute] | mcp-check
 kp connect mcp|review-web                kp config get|set template-dir <sökväg>
-kp snapshot <käll-id> [--url|--file]     kp upgrade-template [--ref <tagg>] [--apply]
+kp snapshot <käll-id> [--url|--file|--doi]   kp upgrade-template [--ref <tagg>] [--apply]
 kp recheck queue | brief <källa> | import <fil> [--apply] [--markdown]
 ```
 
+Till större paket och flera agenter, alla valfria:
+
+```sh
+kp fact-types [<namn> …] [--add]         # färdiga uppgiftstyper: forskning, mått, rättsregel, samlad bild
+kp agent-review queue | import <fil> | status   # oberoende AI-granskning, skild från den mänskliga
+kp basis [<id>] [--record]               # uppgifter som bygger på andra uppgifter, och om underlaget har ändrats
+kp diff <tagg|mapp>                      # nya, ändrade och borttagna uppgifter mellan två versioner
+kp merge <kopia> … [--base <tagg|mapp>] [--apply]   # arbetskopior från parallella agenter
+kp test run | lock | questions | blind | tally      # testfrågor och låsta jämförelsefrågor
+```
+
 Mer finns i `engine/README.md`, `engine/docs/mcp.md`, `engine/docs/review-web.md`,
-`engine/docs/distribution.md` och mallens `FORMAT.md`.
+`engine/docs/distribution.md`, `docs/stora-paket.md` och mallens `FORMAT.md`. Vad som är nytt och vad
+befintliga paket behöver göra står i [CHANGELOG.md](CHANGELOG.md).
 
 ## Tester
 
