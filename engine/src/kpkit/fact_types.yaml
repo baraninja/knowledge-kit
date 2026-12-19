@@ -1,0 +1,94 @@
+# Ready-made fact types (kp fact-types). A package copies the ones it needs into its manifest and may change them there.
+finding:
+  label: Forskningsresultat
+  description: Ett resultat ur forskning eller utvärdering, med typ av slutsats, studiedesign och säkerhet.
+  value_required: true
+  # Följer med varje sökträff, så att ett samband inte läses som en effekt.
+  search_fields: [claim_kind, design, certainty, read_basis]
+  # Säkerheten kan skilja sig mellan utfall i samma översikt. Då anges den per källhänvisning.
+  assessment_schema:
+    type: object
+    additionalProperties: false
+    required: [outcome, certainty]
+    properties:
+      outcome: {type: string}
+      certainty: {enum: [high, moderate, low, very_low]}
+      design: {type: string}
+  value_schema:
+    type: object
+    additionalProperties: false
+    required: [claim_kind, design, certainty, certainty_basis, population, outcome, read_basis]
+    properties:
+      claim_kind:
+        description: "descriptive: beskriver; association: samband utan orsaksanspråk; causal_effect: effekt; no_clear_effect: ingen säkerställd effekt; insufficient_evidence: går inte att bedöma"
+        enum: [descriptive, association, causal_effect, no_clear_effect, insufficient_evidence]
+      design: {enum: [systematic_review, systematic_review_rct, systematic_review_observational, rct, quasi_experiment, cohort, case_control, cross_sectional, register_descriptive, model, qualitative, narrative_review]}
+      certainty: {enum: [high, moderate, low, very_low, not_graded]}
+      certainty_basis: {description: "source: graderingen står i källan; none: källan graderar inte. Sätt aldrig en egen gradering.", enum: [source, none]}
+      population: {type: string}
+      outcome: {description: "Vad studien mätte. En effekt på ett utfall är inte en effekt på ett annat.", type: string}
+      effect: {type: object, additionalProperties: false, required: [metric, estimate], properties: {metric: {type: string}, estimate: {type: string}, interval: {type: string}, comparison: {type: string}, follow_up: {type: string}}}
+      read_basis: {enum: [full_text, full_text_parts, abstract, summary]}
+      limitations: {type: string}
+    allOf:
+      # if/then i JSON Schema: en effekt kan inte bygga på en design som bara visar samband.
+      - if: {properties: {claim_kind: {const: causal_effect}}}
+        then: {properties: {design: {enum: [systematic_review, systematic_review_rct, rct, quasi_experiment]}}}
+      - if: {properties: {certainty_basis: {const: none}}}
+        then: {properties: {certainty: {const: not_graded}}}
+        else: {properties: {certainty: {enum: [high, moderate, low, very_low]}}}
+measure:
+  label: Statistiskt mått
+  description: Hur ett mått är konstruerat – täljare, nämnare, population och period.
+  value_required: true
+  value_schema:
+    type: object
+    additionalProperties: false
+    required: [measure, numerator, denominator, population, period_basis, unit]
+    properties:
+      measure: {type: string}
+      numerator: {type: string}
+      denominator: {type: string}
+      population: {type: string}
+      period_basis: {type: string}
+      unit: {type: string}
+      not_comparable_with: {type: array, items: {type: string}}
+legal_rule:
+  label: Rättslig regel
+  description: Vad en författning, ett avtal eller rättspraxis säger.
+  value_required: true
+  search_fields: [instrument, binding, addressee]
+  value_schema:
+    type: object
+    additionalProperties: false
+    required: [instrument, binding, addressee]
+    properties:
+      instrument: {enum: [lag, forordning, foreskrift, eu_rattsakt, kollektivavtal, rattspraxis, allmanna_rad, beslut]}
+      binding: {type: boolean}
+      addressee: {type: string}
+      applies_to: {type: string}
+synthesis:
+  label: Samlad bild
+  description: Svar på en praktisk fråga, sammanfogat av andra uppgifter i paketet. Går aldrig längre än uppgifterna det bygger på.
+  value_required: true
+  # kp validate kontrollerar att uppgifterna finns, och kp basis om de har ändrats.
+  fact_refs: ["known[].facts[]"]
+  value_schema:
+    type: object
+    additionalProperties: false
+    required: [question, known, unknown]
+    properties:
+      question: {type: string}
+      known:
+        type: array
+        minItems: 1
+        items:
+          type: object
+          additionalProperties: false
+          required: [statement, support, facts]
+          properties:
+            statement: {type: string}
+            support: {description: "Vilken sorts underlag slutsatsen har. Ingen gradering av tillförlitlighet.", enum: [controlled_several, controlled_single, association, mixed, no_clear_effect, descriptive, rule, recommendation, method]}
+            facts: {type: array, minItems: 1, uniqueItems: true, items: {type: string}}
+      unknown: {type: array, minItems: 1, items: {type: string}}
+      conditions: {type: array, items: {type: string}}

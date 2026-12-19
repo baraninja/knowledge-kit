@@ -122,7 +122,7 @@ def check_place(quote: str, locator: dict[str, Any], text: str) -> dict[str, str
         return {"place": "elsewhere", **({"found_at": at} if at else {})}
     if locator.get("kind") == "provision" and (m := _WANTED.match(value)):
         provisions = _provisions(text)
-        if len(provisions) < 3:  # not a law text, or a copy without its structure
+        if len(provisions) < 2:  # not a law text, or a copy without its structure
             return None
         chapters = {c for c, _, _ in provisions if c}
         same = [t for c, s, t in provisions if s == m.group(2) and (not m.group(1) or not chapters or c == m.group(1))]

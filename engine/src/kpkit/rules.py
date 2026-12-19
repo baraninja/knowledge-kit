@@ -142,8 +142,8 @@ def fact_refs(value: Any, paths: Iterable[str]) -> list[str]:
             name = part.removesuffix("[]")
             found = [v[name] for v in found if isinstance(v, dict) and name in v]
             found = [x for v in found for x in (v if isinstance(v, list) else [v])]
-        out += [x for x in found if isinstance(x, str) and x not in out]
-    return out
+        out += [x for x in found if isinstance(x, str)]
+    return list(dict.fromkeys(out))
 
 
 def builds_on(fact: Fact, manifest: dict[str, Any]) -> list[str]:

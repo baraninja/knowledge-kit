@@ -75,6 +75,15 @@ def _is_git(repo: Path) -> bool:
         return False
 
 
+def _origin(template: Path) -> str | None:
+    """The public address of the template, to record instead of a folder on this computer."""
+    from .distribute import public_remote
+    try:
+        return public_remote(_git(template, "remote", "get-url", "origin"))
+    except subprocess.CalledProcessError:
+        return None
+
+
 def _snapshot(template: Path, ref: str | None, into: Path) -> dict[str, Any]:
     """Put the template's files for one version into `into`. A git template is read at a tag or commit
     (default: its newest tag, else HEAD), so uncommitted edits in the template never leak into a package."""
@@ -92,7 +101,7 @@ def _snapshot(template: Path, ref: str | None, into: Path) -> dict[str, Any]:
                               capture_output=True, check=True).stdout
         with tarfile.open(fileobj=BytesIO(data)) as tar:
             tar.extractall(into, filter="data")
-        out = {"path": str(template), "ref": ref, "commit": commit}
+        out = {"path": _origin(template) or str(template), "ref": ref, "commit": commit}
         try:  # newer, untagged template commits are not used by default: say so, so a tester can pass --ref HEAD
             ahead = int(_git(template, "rev-list", "--count", f"{commit}..HEAD"))
         except (subprocess.CalledProcessError, ValueError):
@@ -235,7 +244,7 @@ Starta Claude Code i den här mappen och godkänn servern, eller se `/mcp`. När
 kp mcp-check --query "…"      # provkör servern med riktiga MCP-anrop
 ```
 
-Verktyg: `get_package_info`, `search_facts`, `get_fact`, `get_source`.
+Verktyg: `get_package_info`, `search_facts`, `get_fact`, `get_source`, `get_note`.
 """
 
 # The MCP section as earlier engines wrote it (0.1.1), so that kp connect can replace it if nobody has edited it.

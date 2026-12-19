@@ -599,7 +599,7 @@ def cmd_upgrade_template(args) -> int:
         except FileNotFoundError:
             recorded = ((yaml.safe_load((root / "knowledge-package.yaml").read_text(encoding="utf-8")) or {})
                         .get("template_source") or {}).get("path")
-            if not recorded or args.template:
+            if not recorded or args.template or "://" in recorded or recorded.startswith("git@"):
                 raise
             tpl = template_dir(recorded)
         res = plan(root, tpl, args.ref)
@@ -644,6 +644,183 @@ def cmd_config(args) -> int:
         write_config(args.key, args.value)
     print(json.dumps({"file": str(CONFIG), **read_config()}, ensure_ascii=False, indent=1))
     return 0
+
+
+def _dump(data) -> None:
+    print(json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def cmd_diff(args) -> int:
+    from .versions import VersionError, diff, open_version, render_diff
+    pkg, _ = _load(args)
+    try:
+        with open_version(pkg, args.old) as old:
+            if args.new:
+                with open_version(pkg, args.new) as new:
+                    d = diff(old, new)
+            else:
+                d = diff(old, pkg)
+    except (VersionError, PackageNotFound) as exc:
+        print(f"FEL: {exc}", file=sys.stderr)
+        return 1
+    if args.ids:
+        print("\n".join([*d["new"], *(c["id"] for c in d["changed"])]))
+    elif args.json:
+        _dump(d)
+    else:
+        print(render_diff(d), end="")
+    return 0
+
+
+def cmd_merge(args) -> int:
+    from .versions import VersionError, merge, open_version, render_merge
+    pkg, _ = _load(args)
+    copies = [Path(c).resolve() for c in args.copies]
+    try:
+        if args.base:
+            with open_version(pkg, args.base) as base:
+                rep = merge(pkg, copies, base, args.unify_sources, args.apply)
+        else:
+            rep = merge(pkg, copies, None, args.unify_sources, args.apply)
+    except (VersionError, PackageNotFound) as exc:
+        print(f"FEL: {exc}", file=sys.stderr)
+        return 1
+    _dump(rep) if args.json else print(render_merge(rep), end="")
+    return 1 if rep["conflicts"] else 0
+
+
+def cmd_agent_review(args) -> int:
+    from .agent_review import VERDICTS, AgentReviewError, brief, import_round, queue, render_summary, summary
+    pkg, today = _load(args)
+    what = args.agent_review_cmd
+    if what == "status":
+        s = summary(pkg)
+        _dump(s) if args.json else print(render_summary(s), end="")
+        return 0
+    if what == "queue":
+        q = queue(pkg, args.parts, set(args.only) if args.only else None)
+        if args.out:
+            out = Path(args.out)
+            out.mkdir(parents=True, exist_ok=True)
+            for n, part in enumerate(q["parts"], start=1):
+                f = out / f"granskning-del-{n}.md"
+                f.write_text(brief(pkg, part), encoding="utf-8", newline="\n")
+                print(f"{f}: {len(part)} uppgifter")
+        elif args.json:
+            _dump(q)
+        else:
+            for n, part in enumerate(q["parts"], start=1):
+                print(f"Del {n} ({len(part)}): {', '.join(i['fact_id'] for i in part)}")
+        if not args.json:
+            print(f"{q['total']} av {q['facts']} uppgifter väntar på oberoende AI-granskning."
+                  + (f" Anmärkningar att rätta först: {', '.join(q['open_remarks'])}" if q["open_remarks"] else ""))
+        return 0
+    try:
+        data = yaml.safe_load(Path(args.file).read_text(encoding="utf-8"))  # JSON is YAML too
+        rep = import_round(pkg, data, today, apply=args.apply)
+    except (AgentReviewError, yaml.YAMLError, FileNotFoundError) as exc:
+        print(f"FEL: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        _dump(rep)
+        return 0
+    print(f"{rep['items']} bedömningar: " + (", ".join(f"{VERDICTS[k]} {n}" for k, n in rep.get("verdicts", {}).items()) or "inga"))
+    if rep["stale"]:
+        print(f"Ändrade sedan de lästes, förs inte in: {', '.join(rep['stale'])}")
+    if rep["unknown"]:
+        print(f"Okända uppgifter, förs inte in: {', '.join(rep['unknown'])}")
+    print({"new": "Torrkörning – kör med --apply för att skriva " + rep.get("file", ""), "written": "Skriven: " + rep.get("file", ""),
+           "already": "Omgången finns redan: " + rep.get("file", ""), "empty": "Ingenting att föra in."}[rep["state"]])
+    return 0
+
+
+def cmd_basis(args) -> int:
+    from .fact_types import basis, record
+    pkg, _ = _load(args)
+    if unknown := [i for i in args.id if i not in pkg.facts]:
+        print(f"Okänt uppgifts-ID: {', '.join(unknown)}", file=sys.stderr)
+        return 2
+    rows = basis(pkg, args.id)
+    if args.json and not args.record:
+        _dump(rows)
+        return 0
+    if args.record:
+        try:
+            done = record(pkg, rows)
+        except ValueError as exc:
+            print(f"FEL: {exc}", file=sys.stderr)
+            return 1
+        print(f"Underlaget är noterat för {len(done)} uppgifter" + (f": {', '.join(done)}" if done else "."))
+        return 0
+    if not rows:
+        print("Inga uppgifter bygger på andra uppgifter. En uppgiftstyp anger det med fact_refs i manifestet (kp fact-types synthesis).")
+    for r in rows:
+        state = "inte noterat" if not r["recorded"] else f"ÄNDRAT: {', '.join(r['changed'])}" if r["changed"] else "oförändrat"
+        print(f"- {r['id']}: {len(r['builds_on'])} uppgifter, {state}")
+    return 1 if any(r["changed"] for r in rows) else 0
+
+
+def cmd_fact_types(args) -> int:
+    from .fact_types import add, describe, indented, library
+    lib = library()
+    if unknown := [n for n in args.name if n not in lib]:
+        print(f"Okänd typ: {', '.join(unknown)}. Finns: {', '.join(lib)}", file=sys.stderr)
+        return 2
+    if args.add:
+        pkg, _ = _load(args)
+        try:
+            new = add(pkg, args.name)
+        except ValueError as exc:
+            print(f"FEL: {exc}", file=sys.stderr)
+            return 1
+        print(f"Införda i manifestet: {', '.join(new) or 'inga'}" + (f". Fanns redan: {', '.join(n for n in args.name if n not in new)}" if len(new) < len(args.name) else ""))
+    elif args.name:
+        print("".join(indented(n) for n in args.name), end="")
+    else:
+        for n, text in describe():
+            print(f"{n}: {text}")
+        print("Visa en typ med kp fact-types <namn>, och för in den i paketets manifest med --add.")
+    return 0
+
+
+def cmd_test(args) -> int:
+    from . import testing as t
+    pkg, today = _load(args)
+    root = pkg.root
+    path = Path(args.file).resolve() if getattr(args, "file", None) else root / t.DEFAULT
+    secret = t.is_locked(root, path)
+    try:
+        if args.test_cmd == "lock":
+            print({"locked": "Låst: ", "already": "Redan låst och oförändrad: "}[t.lock(root, path)] + str(path))
+            return 0
+        if bad := [x for x in t.locks(root) if x["state"] != "same"]:
+            for x in bad:
+                print(f"FEL: låst frågefil {x['file']} " + ("saknas" if x["state"] == "missing" else "har ändrats"), file=sys.stderr)
+            return 1
+        cases = t.read_cases(path)
+        if args.test_cmd == "questions":
+            for f in t.questions_only(cases, Path(args.out), args.parts):
+                print(f)
+            return 0
+        if args.test_cmd == "blind":
+            _dump(t.blind(cases, t.read_answers([Path(p) for p in args.a]), t.read_answers([Path(p) for p in args.b]), Path(args.out), args.seed))
+            return 0
+        if args.test_cmd == "tally":
+            res = t.tally(cases, json.loads(Path(args.key).read_text(encoding="utf-8")),
+                          [yaml.safe_load(Path(g).read_text(encoding="utf-8")) for g in args.grades])
+            _dump(res) if args.json else print(t.render_tally(res), end="")
+            return 0
+        res = t.run(build_export(pkg, today, built_at="(i minnet)"), cases, today, args.top)
+    except ValidationFailed as exc:
+        _print_report(exc.report, False)
+        return 1
+    except (t.TestError, FileNotFoundError, yaml.YAMLError) as exc:
+        print(f"FEL: {exc}", file=sys.stderr)
+        return 1
+    if secret:
+        res.pop("results")
+    _dump(res) if args.json else print(t.render(res, secret), end="")
+    return 0 if res["ok"] == res["cases"] else 1
 
 
 def cmd_connect(args) -> int:
@@ -827,6 +1004,76 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--where", required=True, help="Var den publicerades, t.ex. en repo-adress eller en tjänsts URL")
     s.add_argument("--by", help="Vem som publicerade")
     s.set_defaults(func=cmd_record_publication)
+
+    s = sub.add_parser("diff", parents=[common], help="Vad som är nytt, ändrat och borttaget jämfört med en annan version")
+    s.add_argument("old", help="En git-tagg, gren eller commit, eller en annan paketmapp")
+    s.add_argument("new", nargs="?", help="Den nyare versionen (standard: paketet som det är nu)")
+    s.add_argument("--ids", action="store_true", help="Bara ID för nya och ändrade uppgifter, ett per rad")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_diff)
+
+    s = sub.add_parser("merge", parents=[common], help="Slå ihop arbetskopior av paketet, till exempel från parallella agenter (torrkörning utan --apply)")
+    s.add_argument("copies", nargs="+", help="Arbetskopiornas mappar")
+    s.add_argument("--base", help="Versionen kopiorna skapades från (tagg, commit eller mapp): då kan ändrade uppgifter föras in")
+    s.add_argument("--unify-sources", action="store_true", help="Använd paketets käll-ID när en kopia har samma adress under ett annat ID")
+    s.add_argument("--apply", action="store_true")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_merge)
+
+    r = sub.add_parser("agent-review", help="Oberoende granskning av AI-agenter (ersätter inte mänsklig granskning)")
+    rs = r.add_subparsers(dest="agent_review_cmd", required=True)
+    s = rs.add_parser("queue", parents=[common], help="Uppgifter som inte är granskade, eller har ändrats sedan dess")
+    s.add_argument("--parts", type=int, default=1, help="Dela upp på så många agenter")
+    s.add_argument("--out", help="Skriv en färdig instruktion per del till denna mapp")
+    s.add_argument("--only", nargs="+", help="Bara dessa uppgifter")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_agent_review)
+    s = rs.add_parser("import", parents=[common], help="För in en granskares svar i agent-reviews/ (torrkörning utan --apply)")
+    s.add_argument("file")
+    s.add_argument("--apply", action="store_true")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_agent_review)
+    s = rs.add_parser("status", parents=[common], help="Läget, och bedömningarna före och efter rättning")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_agent_review)
+
+    s = sub.add_parser("basis", parents=[common], help="Uppgifter som bygger på andra uppgifter, och om underlaget har ändrats")
+    s.add_argument("id", nargs="*")
+    s.add_argument("--record", action="store_true", help="Notera underlaget som det är nu, när slutsatsen är kontrollerad")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_basis)
+
+    s = sub.add_parser("fact-types", parents=[common], help="Färdiga uppgiftstyper: forskningsresultat, mått, rättsregel och samlad bild")
+    s.add_argument("name", nargs="*")
+    s.add_argument("--add", action="store_true", help="För in typerna i paketets manifest")
+    s.set_defaults(func=cmd_fact_types)
+
+    r = sub.add_parser("test", help="Testfrågor: sökning, låsta jämförelsefrågor och blind bedömning av svar")
+    rs = r.add_subparsers(dest="test_cmd", required=True)
+    files = argparse.ArgumentParser(add_help=False, parents=[common])
+    files.add_argument("--file", help="Frågefil (standard: tests/fragor.yaml)")
+    s = rs.add_parser("run", parents=[files], help="Hittar sökningen rätt uppgifter? Kontrollerar också de låsta filerna")
+    s.add_argument("--top", type=int, default=10, help="Så många träffar räknas (standard: 10)")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_test)
+    s = rs.add_parser("lock", parents=[common], help="Lås en fil med jämförelsefrågor")
+    s.add_argument("file")
+    s.set_defaults(func=cmd_test)
+    s = rs.add_parser("questions", parents=[files], help="Skriv filer med bara frågorna, till agenterna som svarar")
+    s.add_argument("--out", required=True)
+    s.add_argument("--parts", type=int, default=1)
+    s.set_defaults(func=cmd_test)
+    s = rs.add_parser("blind", parents=[files], help="Blanda två uppsättningar svar inför en blind bedömning")
+    s.add_argument("--a", nargs="+", required=True, help="Svarsfiler från den ena utgåvan (## <id> före varje svar)")
+    s.add_argument("--b", nargs="+", required=True)
+    s.add_argument("--out", required=True)
+    s.add_argument("--seed", type=int, default=0, help="Samma blandning igen (för test)")
+    s.set_defaults(func=cmd_test)
+    s = rs.add_parser("tally", parents=[files], help="Räkna ihop bedömningarna per utgåva och kategori")
+    s.add_argument("--key", required=True)
+    s.add_argument("--grades", nargs="+", required=True)
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_test)
 
     s = sub.add_parser("connect", parents=[common], help="Dokumentera MCP- eller granskningskopplingen i paketet (README, .gitignore)")
     s.add_argument("what", choices=["mcp", "review-web"])

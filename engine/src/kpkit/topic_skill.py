@@ -145,12 +145,12 @@ def _find_section(target: str, pid: str) -> str:
     if target == "package":
         return f"""## Så här hittar du uppgifterna
 
-Om MCP-servern `kp-{pid}` är ansluten använder du `search_facts`, `get_fact` och `get_source`.
+Om MCP-servern `kp-{pid}` är ansluten använder du `search_facts`, `get_fact`, `get_source` och `get_note`.
 Annars använder du kommandoraden:
 
 ```sh
-kp search "<sökord>" -C "${{CLAUDE_SKILL_DIR}}/../../.."      # lägg till --json för alla fält
-kp show <uppgifts-id> -C "${{CLAUDE_SKILL_DIR}}/../../.."
+kp search "<sökord>" -C "${{CLAUDE_SKILL_DIR}}/../../.."      # hela frågan eller sökord
+kp show <id> [<id> …] -C "${{CLAUDE_SKILL_DIR}}/../../.."
 kp status -C "${{CLAUDE_SKILL_DIR}}/../../.."                  # täckning, öppna frågor, källkonflikter
 ```
 
@@ -160,8 +160,8 @@ Om du inte får några träffar söker du igen med andra ord. Använd paketets e
         return f"""## Så här hittar du uppgifterna
 
 Använd MCP-servern `kp-{pid}` som följer med pluginet: `get_package_info` för täckningen,
-`search_facts` för att hitta uppgifter, `get_fact` för en uppgift med källhänvisningar och granskning och
-`get_source` för en källa. Servern räknar ut granskningsdatum mot dagens datum.
+`search_facts` för att hitta uppgifter, `get_fact` för en uppgift med källhänvisningar och granskning,
+`get_source` för en källa och `get_note` för en källkonflikt eller öppen fråga. Servern räknar ut granskningsdatum mot dagens datum.
 
 Går servern inte att nå läser du i stället `${{CLAUDE_PLUGIN_ROOT}}/data/kunskap.md`, som har samma
 uppgifter, källor och status som utgåvan nedan. Säg då att granskningsdatumen inte har kontrollerats
@@ -172,8 +172,8 @@ Om du inte får några träffar söker du igen med andra ord och paketets egna b
         return f"""## Så här hittar du uppgifterna
 
 Använd MCP-servern för paketet `{pid}`: `get_package_info` för täckningen, `search_facts` för att hitta
-uppgifter, `get_fact` för en uppgift med källhänvisningar och granskning och `get_source` för en källa.
-Kontrollera att `release_id` i svaren är samma utgåva som nedan. Är den en annan har tjänsten fått en
+uppgifter, `get_fact` för en uppgift med källhänvisningar och granskning, `get_source` för en källa och `get_note` för
+en källkonflikt eller öppen fråga. Kontrollera att `release_id` i svaren är samma utgåva som nedan. Är den en annan har tjänsten fått en
 nyare utgåva: lita på serverns svar och nämn utgåvan.
 
 Om du inte får några träffar söker du igen med andra ord och paketets egna begrepp."""
@@ -210,15 +210,19 @@ ANSWER_RULES = """## Så här svarar du
      betyder inte att uppgiften har slutat gälla.
    - `basis: synthesis`: uppgiften sammanställer flera källhänvisningar. Säg det, och nämn källorna.
    - `observed_on`: uppgiften beskriver läget en viss dag. Ange datumet.
-5. **Öppna frågor och källkonflikter.** Om uppgiften har en öppen fråga eller en källkonflikt nämner du
-   den. Är frågan en sådan som de öppna frågorna besvarar, till exempel vad som behöver tas reda på,
+   - `agent_review`: en annan AI-agent har läst uppgiften. Kalla det aldrig mänsklig granskning.
+5. **Förbehåll.** Ta med de förbehåll som följer med en träff (Förbehåll, `value`, `check_note`): om något är
+   ett samband eller en effekt, hur säkert det är, om en regel är bindande och vem som har ett eget
+   intresse. Skriv aldrig ett samband som en orsak. Ett räkneexempel är påhittat och får inte anges som fakta.
+6. **Öppna frågor och källkonflikter.** Om uppgiften har en öppen fråga eller en källkonflikt läser du den
+   (`get_note`, `kp show <id>` eller filen med öppna frågor) och återger vad som skiljer källorna åt. Är frågan en sådan som de öppna frågorna besvarar, till exempel vad som behöver tas reda på,
    återger du de öppna frågorna som svaret.
-6. **Om underlaget inte räcker** säger du det tydligt. Det gäller när det inte finns några träffar,
+7. **Om underlaget inte räcker** säger du det tydligt. Det gäller när det inte finns några träffar,
    när frågan ligger utanför täckningen eller när uppgiften saknar stöd i källan. Hänvisa då vidare
    enligt paketets avgränsning ovan. Fyll inte i med allmän kunskap som om den kom från paketet.
-7. **Kontrollera innan du svarar.** Gå igenom svaret mening för mening: har varje mening ett uppgifts-ID
+8. **Kontrollera innan du svarar.** Gå igenom svaret mening för mening: har varje mening ett uppgifts-ID
    eller markeringen (utanför paketet)? Är varje villkor lika snävt eller brett som i uppgiften?
-8. Svara på användarens språk. Nämn utgåvan när du hänvisar till underlaget som helhet."""
+9. Svara på användarens språk. Nämn utgåvan när du hänvisar till underlaget som helhet."""
 
 
 def release_line(release: dict[str, Any] | None) -> str:

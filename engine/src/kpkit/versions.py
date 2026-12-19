@@ -14,6 +14,8 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from .loader import MANIFEST, Package, load_package
 from .rules import builds_on, fingerprint
 
@@ -31,9 +33,10 @@ def open_version(pkg: Package, ref: str) -> Iterator[Package]:
         return
     git = ["git", "-C", str(pkg.root)]
     prefix = subprocess.run([*git, "rev-parse", "--show-prefix"], capture_output=True, encoding="utf-8")
+    top = subprocess.run([*git, "rev-parse", "--show-toplevel"], capture_output=True, encoding="utf-8")
     if prefix.returncode or ref.startswith("-"):
         raise VersionError(f"{ref!r} är varken en paketmapp eller en version i git")
-    tar = subprocess.run([*git, "archive", "--format=tar", f"{ref}:{prefix.stdout.strip()}"], capture_output=True)
+    tar = subprocess.run(["git", "-C", top.stdout.strip(), "archive", "--format=tar", f"{ref}:{prefix.stdout.strip()}"], capture_output=True)
     if tar.returncode:
         raise VersionError(f"{ref!r} är varken en paketmapp eller en version i git")
     with tempfile.TemporaryDirectory() as tmp:
@@ -95,12 +98,15 @@ def _blocks(path: Path) -> tuple[str, dict[str, str]]:
     """A YAML list file as its head and the text of each item by id, so that comments and layout stay as they are."""
     text = path.read_text(encoding="utf-8") if path.exists() else ""
     parts = re.split(r"(?m)^(?=- )", text)
+    for i in range(1, len(parts) - 1):  # a comment above an item belongs to that item, not to the one before
+        own, above = re.fullmatch(r"(?s)(.*?)((?:^(?:#[^\n]*)?\n)*)", parts[i], re.M).groups()
+        parts[i], parts[i + 1] = own, above + parts[i + 1]
     out = {}
     for p in parts[1:]:
-        m = re.search(r"(?m)^(?:- |  )id:\s*['\"]?([a-z0-9][a-z0-9-]*)", p) or re.search(r"^-\s*\{[^}]*?\bid:\s*['\"]?([a-z0-9][a-z0-9-]*)", p)
-        if not m:
-            raise VersionError(f"{path}: en post saknar läsbart id på första nivån")
-        out[m.group(1)] = p if p.endswith("\n") else p + "\n"
+        item = yaml.safe_load(p)
+        if not isinstance(item, list) or len(item) != 1 or not isinstance(item[0], dict) or not item[0].get("id"):
+            raise VersionError(f"{path}: en post saknar id")
+        out[item[0]["id"]] = p if p.endswith("\n") else p + "\n"
     return parts[0], out
 
 
@@ -130,12 +136,13 @@ def merge(target: Package, copies: list[Path], base: Package | None = None, unif
     copy: list[tuple[Path, Path]] = []
 
     def take(kind: str, iid: str, mine: str | None, theirs: str, before: str | None, where: str) -> bool:
-        if mine is not None and mine.strip() == theirs.strip() or before is not None and theirs.strip() == before.strip():
+        mine, theirs, before = (None if t is None else t.strip() if kind == "facts" else yaml.safe_load(t) for t in (mine, theirs, before))
+        if theirs in (mine, before):
             return False  # the same, or untouched in the copy
         if mine is None and before is None:
             rep["added"].setdefault(kind, []).append(iid)
             return True
-        if mine is not None and before is not None and mine.strip() == before.strip():
+        if mine is not None and before is not None and mine == before:
             rep["updated"].setdefault(kind, []).append(iid)
             return True
         rep["conflicts"].append({"kind": kind, "id": iid, "copy": where,
@@ -176,12 +183,11 @@ def merge(target: Package, copies: list[Path], base: Package | None = None, unif
                     rep["snapshots" if sub == "snapshots" else "agent_reviews"] = [*rep.get("snapshots" if sub == "snapshots" else "agent_reviews", []), p.stem]
         if pkg.manifest != target.manifest and (base is None or pkg.manifest != base.manifest):
             rep.setdefault("manifest_differs", []).append(str(folder))
-    for name, changed in LISTS.items():
+    for name in LISTS:
         if name in rep["added"] or name in rep["updated"]:
             head, blocks = files[name]
             head = re.sub(r"(?m)^\[\]\s*$\n?", "", head)  # an empty list is written as []
             write[root / name] = head + "".join(blocks.values())
-        del changed
     if rep["conflicts"]:
         rep["state"] = "conflicts"
     elif apply:
