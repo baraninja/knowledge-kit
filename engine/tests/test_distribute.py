@@ -400,3 +400,19 @@ def test_a_question_whose_answer_is_the_open_questions(pkg_dir, capsys):
     export = json.loads((pkg_dir / "dist" / "knowledge-export.json").read_text(encoding="utf-8"))
     q = next(q for q in export["questions"] if q["id"] == "ta-reda-pa")
     assert q["state"] == "answered" and q["open_as_answer"] is True
+
+
+def test_package_guidance_reaches_topic_skill_and_every_delivery(pkg_dir, capsys):
+    from kpkit.topic_skill import GUIDANCE_FILE, GUIDANCE_HEADING
+    rule = "Räkna aldrig om helgdagar mellan kalendrar."
+    (pkg_dir / GUIDANCE_FILE).write_text(f"- {rule}\n", encoding="utf-8")
+    assert main(["topic-skill", "-C", str(pkg_dir)]) == 0
+    out = capsys.readouterr().out
+    assert GUIDANCE_HEADING in out and rule in out
+    for fmt in ("copilot", "claude-plugin", "remote-mcp"):  # the skill text is what is tested, not the server
+        assert main(["package", fmt, "-C", str(pkg_dir), "--today", TODAY, *(["--no-run"] if fmt != "copilot" else [])]) == 0
+    with zipfile.ZipFile(next(delivery(pkg_dir, "copilot").glob("*.zip"))) as z:
+        assert rule in z.read("SKILL.md").decode()
+    for fmt, pattern in (("claude-plugin", "marketplace/plugins/*/skills/*/SKILL.md"), ("remote-mcp", "**/connect/skills/*/SKILL.md")):
+        (skill,) = delivery(pkg_dir, fmt).glob(pattern)
+        assert rule in skill.read_text(encoding="utf-8")

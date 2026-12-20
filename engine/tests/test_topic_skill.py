@@ -82,3 +82,27 @@ def test_release_and_review_level_are_shown():
     rel = {"release_id": "abc123", "package_id": "p", "built_at": "2026-12-07T10:00:00+00:00",
            "review": {"level": "unreviewed", "facts": 3, "human_approved": 0}}
     assert "Utgåva abc123" in render(MANIFEST, "copilot", rel) and "TESTUTGÅVA" in render(MANIFEST, "copilot", rel)
+
+
+def test_answer_rules_give_a_short_and_a_long_form_and_keep_own_conclusions_recognisable():
+    from kpkit.topic_skill import ANSWER_RULES
+    text = render(MANIFEST, "package")
+    assert ANSWER_RULES in text
+    assert "**Korta svar**" in text and "**(utanför paketet)**" in text
+    assert "**Längre texter**" in text and "läsanvisning" in text
+    for mark in ("*(egen beräkning)*", "*(egen bedömning)*", "*(hypotes)*"):
+        assert mark in text
+    assert "varje påstående ska gå att spåra till en uppgift" in text
+
+
+@pytest.mark.parametrize("target", TARGETS)
+def test_package_guidance_follows_every_target(target, tmp_path):
+    from kpkit.topic_skill import GUIDANCE_FILE, GUIDANCE_HEADING, read_guidance
+    assert read_guidance(tmp_path) is None
+    (tmp_path / GUIDANCE_FILE).write_text("   \n", encoding="utf-8")
+    assert read_guidance(tmp_path) is None  # an empty file adds nothing
+    (tmp_path / GUIDANCE_FILE).write_text("1. **Sök brett först.** Läs de samlade bilderna.\n", encoding="utf-8")
+    text = render(MANIFEST, target, None, read_guidance(tmp_path))
+    assert text.rstrip().endswith("1. **Sök brett först.** Läs de samlade bilderna.")
+    assert text.count(GUIDANCE_HEADING) == 1 and check_text(text, target) == []
+    assert GUIDANCE_HEADING not in render(MANIFEST, target, None)
