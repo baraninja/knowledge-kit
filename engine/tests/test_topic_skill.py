@@ -88,8 +88,9 @@ def test_answer_rules_give_a_short_and_a_long_form_and_keep_own_conclusions_reco
     from kpkit.topic_skill import ANSWER_RULES
     text = render(MANIFEST, "package")
     assert ANSWER_RULES in text
-    assert "**Korta svar**" in text and "**(utanför paketet)**" in text
-    assert "**Längre texter**" in text and "läsanvisning" in text
+    assert "**Korta svar**" in text and "utanför paketet" not in text
+    assert "”underlaget” eller ”källorna”" in text
+    assert "**Längre texter**" in text and "läsanvisning" in text and text.count("*(egen bedömning)*") == 1
     for mark in ("*(egen beräkning)*", "*(egen bedömning)*", "*(hypotes)*"):
         assert mark in text
     assert "varje påstående ska gå att spåra till en uppgift" in text

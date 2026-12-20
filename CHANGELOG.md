@@ -11,9 +11,11 @@ och byt ut filen om du vill ha de nya svarsreglerna i paketet. Leveranser får d
 
 ### Nytt
 
-- **Två svarsformer i ämnesskillen.** Korta svar märks som förut, mening för mening. Längre texter, som underlag,
-  PM och rapporter, får en läsanvisning, hänvisning med författare och år och märkningar med typ: *(egen
-  beräkning)*, *(egen bedömning)* eller *(hypotes)*. Ett stycke som bara är eget märks en gång. Kravet är
+- **Egna slutsatser märks med vad de är:** *(egen bedömning)*, *(egen beräkning)* eller *(hypotes)*. Markeringen
+  ”(utanför paketet)” är borttagen. Den förutsatte att läsaren visste vad paketet var. Skillen säger också åt
+  modellen att kalla paketet ”underlaget” eller ”källorna” när den skriver till användaren.
+- **Två svarsformer i ämnesskillen.** Korta svar märks mening för mening. Längre texter, som underlag, PM och
+  rapporter, får en läsanvisning och hänvisning med författare och år, och ett stycke som bara är eget märks en gång. Kravet är
   detsamma: läsaren ska alltid kunna skilja paketets uppgifter från egna slutsatser, och varje påstående ska gå att
   spåra till en uppgift.
 - **Slutkontrollen i skillen** frågar också om grupp, mått och period för varje siffra, och om det som talar emot

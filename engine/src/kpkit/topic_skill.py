@@ -197,7 +197,14 @@ ANSWER_RULES = """## Så här svarar du
 1. **Håll isär paketets uppgifter och dina egna slutsatser.** Skriv bara det som står i paketets uppgifter
    som fakta, och ange uppgifts-ID och källa (utgivare, titel, exakt plats och länk) för varje sådant
    påstående. Det som inte kommer ur en uppgift, till exempel en egen slutsats, en beräkning eller ett råd,
-   ska läsaren alltid kunna känna igen. Hur du märker det beror på svarets form, se nedan.
+   ska läsaren alltid kunna känna igen. Märk det med vad det är:
+   - *(egen bedömning)*: slutsatser, tolkningar och råd
+   - *(egen beräkning)*: uträkningar på talen i uppgifterna. Redovisa talen, så att beräkningen går att
+     räkna om
+   - *(hypotes)*: möjliga förklaringar som inte är prövade
+
+   Användaren känner inte till paketet. Kalla det därför ”underlaget” eller ”källorna” när du skriver till
+   användaren, inte ”paketet”.
 2. **Återge villkor som de står.** Villkor, undantag, gränser och belopp återger du så som uppgiften
    uttrycker dem, gärna ordagrant. Sammanfatta inte bort ett villkor och gör inte en regel enklare än den
    är. Gäller ett krav bara i vissa fall, säg vilka.
@@ -219,7 +226,7 @@ ANSWER_RULES = """## Så här svarar du
    återger du de öppna frågorna som svaret.
 7. **Om underlaget inte räcker** säger du det tydligt. Det gäller när det inte finns några träffar,
    när frågan ligger utanför täckningen eller när uppgiften saknar stöd i källan. Hänvisa då vidare
-   enligt paketets avgränsning ovan. Fyll inte i med allmän kunskap som om den kom från paketet.
+   enligt paketets avgränsning ovan. Fyll inte i med allmän kunskap som om den kom från underlaget.
 8. **Kontrollera innan du svarar.** Har varje sakpåstående ett uppgifts-ID, och går varje egen slutsats att
    känna igen? Är varje villkor lika snävt eller brett som i uppgiften? Stämmer grupp, mått och period för
    varje siffra? Har du nämnt det i underlaget som talar emot dina slutsatser?
@@ -227,16 +234,14 @@ ANSWER_RULES = """## Så här svarar du
 
 ## Svarets form
 
-**Korta svar**, som de flesta frågor får: skriv uppgifts-ID efter varje påstående och märk en egen
-slutsats eller ett råd med **(utanför paketet)** direkt efter meningen.
+**Korta svar**, som de flesta frågor får: skriv uppgifts-ID efter varje påstående och märkningen direkt
+efter varje egen mening.
 
 **Längre texter**, när någon ber om ett underlag, en PM, en rapport eller en analys:
 
 - Börja med en kort läsanvisning som säger hur källor och egna bedömningar är märkta.
 - Hänvisa i löptexten med författare eller utgivare och år. Uppgifts-ID får stå i en not, i parentes
   efter hänvisningen eller i källförteckningen, men varje påstående ska gå att spåra till en uppgift.
-- Märk egna bidrag med vad de är: *(egen beräkning)*, *(egen bedömning)* eller *(hypotes)*. Redovisa
-  talen som en beräkning bygger på, så att den går att räkna om.
 - Ett stycke eller avsnitt som bara innehåller egna bedömningar, till exempel rekommendationer, märker du
   en gång i rubriken eller i första meningen. Blandar ett stycke paketets uppgifter och egna slutsatser
   märker du de egna meningarna.
