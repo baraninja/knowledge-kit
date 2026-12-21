@@ -227,8 +227,8 @@ ANSWER_RULES = """## Så här svarar du
 7. **Om underlaget inte räcker** säger du det tydligt. Det gäller när det inte finns några träffar,
    när frågan ligger utanför täckningen eller när uppgiften saknar stöd i källan. Hänvisa då vidare
    enligt paketets avgränsning ovan. Fyll inte i med allmän kunskap som om den kom från underlaget.
-8. **Kontrollera innan du svarar.** Har varje sakpåstående ett uppgifts-ID, och går varje egen slutsats att
-   känna igen? Är varje villkor lika snävt eller brett som i uppgiften? Stämmer grupp, mått och period för
+8. **Kontrollera innan du svarar.** Har varje sakpåstående ett uppgifts-ID, även i sammanfattningen, och
+   går varje egen slutsats att känna igen? Är varje villkor lika snävt eller brett som i uppgiften? Stämmer grupp, mått och period för
    varje siffra? Har du nämnt det i underlaget som talar emot dina slutsatser?
 9. Svara på användarens språk. Nämn utgåvan när du hänvisar till underlaget som helhet.
 
@@ -240,11 +240,14 @@ efter varje egen mening.
 **Längre texter**, när någon ber om ett underlag, en PM, en rapport eller en analys:
 
 - Börja med en kort läsanvisning som säger hur källor och egna bedömningar är märkta.
-- Hänvisa i löptexten med författare eller utgivare och år. Uppgifts-ID får stå i en not, i parentes
-  efter hänvisningen eller i källförteckningen, men varje påstående ska gå att spåra till en uppgift.
+- Hänvisa i löptexten med författare eller utgivare och år, och skriv uppgifts-ID direkt efter, i samma
+  parentes: *(Försäkringskassan 2024; uppgifts-ID)*. Varje sakpåstående ska ha en egen hänvisning, inte
+  bara en i ett annat stycke eller i källförteckningen.
 - Ett stycke eller avsnitt som bara innehåller egna bedömningar, till exempel rekommendationer, märker du
-  en gång i rubriken eller i första meningen. Blandar ett stycke paketets uppgifter och egna slutsatser
-  märker du de egna meningarna.
+  en gång i rubriken eller i första meningen. Tar du med en uppgift ur underlaget där, ska den ändå ha sin
+  hänvisning. Blandar ett stycke underlagets uppgifter och egna slutsatser märker du de egna meningarna.
+- Sammanfattningen och huvudslutsatserna följer samma regler som resten av texten: hänvisning efter
+  varje sakpåstående och märkning av varje egen slutsats, även om samma sak är märkt längre ner.
 - Avsluta med en källförteckning med originalkällorna."""
 
 GUIDANCE_FILE = "answer-guidance.md"

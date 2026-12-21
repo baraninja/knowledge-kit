@@ -15,7 +15,8 @@ och byt ut filen om du vill ha de nya svarsreglerna i paketet. Leveranser får d
   ”(utanför paketet)” är borttagen. Den förutsatte att läsaren visste vad paketet var. Skillen säger också åt
   modellen att kalla paketet ”underlaget” eller ”källorna” när den skriver till användaren.
 - **Två svarsformer i ämnesskillen.** Korta svar märks mening för mening. Längre texter, som underlag, PM och
-  rapporter, får en läsanvisning och hänvisning med författare och år, och ett stycke som bara är eget märks en gång. Kravet är
+  rapporter, får en läsanvisning och hänvisning med författare, år och uppgifts-ID i samma parentes. Ett stycke som
+  bara är eget märks en gång, men uppgifter som står där har ändå sin hänvisning. Sammanfattningen följer samma regler. Kravet är
   detsamma: läsaren ska alltid kunna skilja paketets uppgifter från egna slutsatser, och varje påstående ska gå att
   spåra till en uppgift.
 - **Slutkontrollen i skillen** frågar också om grupp, mått och period för varje siffra, och om det som talar emot
