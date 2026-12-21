@@ -54,7 +54,7 @@ sökvägen: `./install.sh <mallens-sökväg>` eller `install.ps1 -Template <sök
 bort länkarna och `kp`, men rör inga paket.
 
 Behöver du bara motorn, till exempel i CI, räcker
-`uv tool install "git+https://github.com/baraninja/knowledge-kit@v0.1.10#subdirectory=engine"`.
+`uv tool install "git+https://github.com/baraninja/knowledge-kit@v0.1.11#subdirectory=engine"`.
 
 Skriptet kan köras igen utan att något dubbleras. En befintlig skill med samma namn som inte är vår
 länk lämnas orörd. Starta en ny Claude Code-session för att se kommandona.

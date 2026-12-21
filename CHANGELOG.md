@@ -1,5 +1,31 @@
 # Ändringar
 
+## 0.1.11
+
+Underlaget är en praktisk utvärdering av sjukfrånvaropaketet v0.3.0. Opus och Sonnet skrev där tio långa
+utredningsunderlag med paketet som enda källa. Regeln att märka varje egen mening med ”(utanför paketet)” gjorde
+texterna svårlästa: upp till 32 markeringar i ett underlag. Granskarna bedömde det som ett fel i instruktionen.
+
+**Behöver befintliga paket göra något? Nej.** Schemaversionen och utgåve-ID:n är oförändrade. Kör `kp topic-skill`
+och byt ut filen om du vill ha de nya svarsreglerna i paketet. Leveranser får dem när de byggs.
+
+### Nytt
+
+- **Egna slutsatser märks med vad de är:** *(egen bedömning)*, *(egen beräkning)* eller *(hypotes)*. Markeringen
+  ”(utanför paketet)” är borttagen. Den förutsatte att läsaren visste vad paketet var. Skillen säger också åt
+  modellen att kalla paketet ”underlaget” eller ”källorna” när den skriver till användaren.
+- **Två svarsformer i ämnesskillen.** Korta svar märks mening för mening. Längre texter, som underlag, PM och
+  rapporter, får en läsanvisning och hänvisning med författare, år och uppgifts-ID i samma parentes. Ett stycke som
+  bara är eget märks en gång, men uppgifter som står där har ändå sin hänvisning. Sammanfattningen följer samma regler. Kravet är
+  detsamma: läsaren ska alltid kunna skilja paketets uppgifter från egna slutsatser, och varje påstående ska gå att
+  spåra till en uppgift.
+- **Slutkontrollen i skillen** frågar också om grupp, mått och period för varje siffra, och om det som talar emot
+  slutsatserna är nämnt.
+- **Paketets egna svarsråd.** En fil `answer-guidance.md` i paketets rot läggs sist i ämnesskillen, under rubriken
+  ”Paketets egna svarsråd”. Den följer med i `kp topic-skill` och i alla leveranser, så att ett paket inte förlorar
+  sina råd när skillen skapas om. Copilots gräns för skillens längd kontrolleras som förut.
+- **MCP-serverns instruktioner** beskriver samma två former.
+
 ## 0.1.10
 
 Underlaget är erfarenheterna från ett stort kunskapspaket med 440 uppgifter och 408 källor. Bedömningen av varje

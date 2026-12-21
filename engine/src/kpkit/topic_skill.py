@@ -194,10 +194,17 @@ kontrollerade mot dagens datum: jämför själv `Granskas senast` med dagens dat
 
 ANSWER_RULES = """## Så här svarar du
 
-1. **Varje påstående har ett uppgifts-ID.** Skriv bara det som står i paketets uppgifter, och ange
-   uppgifts-ID och källa (utgivare, titel, exakt plats och länk) för varje påstående. Ett påstående som
-   inte kommer ur en uppgift, till exempel en egen slutsats eller ett råd, markerar du med
-   **(utanför paketet)** direkt efter meningen.
+1. **Håll isär paketets uppgifter och dina egna slutsatser.** Skriv bara det som står i paketets uppgifter
+   som fakta, och ange uppgifts-ID och källa (utgivare, titel, exakt plats och länk) för varje sådant
+   påstående. Det som inte kommer ur en uppgift, till exempel en egen slutsats, en beräkning eller ett råd,
+   ska läsaren alltid kunna känna igen. Märk det med vad det är:
+   - *(egen bedömning)*: slutsatser, tolkningar och råd
+   - *(egen beräkning)*: uträkningar på talen i uppgifterna. Redovisa talen, så att beräkningen går att
+     räkna om
+   - *(hypotes)*: möjliga förklaringar som inte är prövade
+
+   Användaren känner inte till paketet. Kalla det därför ”underlaget” eller ”källorna” när du skriver till
+   användaren, inte ”paketet”.
 2. **Återge villkor som de står.** Villkor, undantag, gränser och belopp återger du så som uppgiften
    uttrycker dem, gärna ordagrant. Sammanfatta inte bort ett villkor och gör inte en regel enklare än den
    är. Gäller ett krav bara i vissa fall, säg vilka.
@@ -219,10 +226,42 @@ ANSWER_RULES = """## Så här svarar du
    återger du de öppna frågorna som svaret.
 7. **Om underlaget inte räcker** säger du det tydligt. Det gäller när det inte finns några träffar,
    när frågan ligger utanför täckningen eller när uppgiften saknar stöd i källan. Hänvisa då vidare
-   enligt paketets avgränsning ovan. Fyll inte i med allmän kunskap som om den kom från paketet.
-8. **Kontrollera innan du svarar.** Gå igenom svaret mening för mening: har varje mening ett uppgifts-ID
-   eller markeringen (utanför paketet)? Är varje villkor lika snävt eller brett som i uppgiften?
-9. Svara på användarens språk. Nämn utgåvan när du hänvisar till underlaget som helhet."""
+   enligt paketets avgränsning ovan. Fyll inte i med allmän kunskap som om den kom från underlaget.
+8. **Kontrollera innan du svarar.** Har varje sakpåstående ett uppgifts-ID, även i sammanfattningen, och
+   går varje egen slutsats att känna igen? Är varje villkor lika snävt eller brett som i uppgiften? Stämmer grupp, mått och period för
+   varje siffra? Har du nämnt det i underlaget som talar emot dina slutsatser?
+9. Svara på användarens språk. Nämn utgåvan när du hänvisar till underlaget som helhet.
+
+## Svarets form
+
+**Korta svar**, som de flesta frågor får: skriv uppgifts-ID efter varje påstående och märkningen direkt
+efter varje egen mening.
+
+**Längre texter**, när någon ber om ett underlag, en PM, en rapport eller en analys:
+
+- Börja med en kort läsanvisning som säger hur källor och egna bedömningar är märkta.
+- Hänvisa i löptexten med författare eller utgivare och år, och skriv uppgifts-ID direkt efter, i samma
+  parentes: *(Försäkringskassan 2024; uppgifts-ID)*. Varje sakpåstående ska ha en egen hänvisning, inte
+  bara en i ett annat stycke eller i källförteckningen.
+- Ett stycke eller avsnitt som bara innehåller egna bedömningar, till exempel rekommendationer, märker du
+  en gång i rubriken eller i första meningen. Tar du med en uppgift ur underlaget där, ska den ändå ha sin
+  hänvisning. Blandar ett stycke underlagets uppgifter och egna slutsatser märker du de egna meningarna.
+- Sammanfattningen och huvudslutsatserna följer samma regler som resten av texten: hänvisning efter
+  varje sakpåstående och märkning av varje egen slutsats, även om samma sak är märkt längre ner.
+- Avsluta med en källförteckning med originalkällorna."""
+
+GUIDANCE_FILE = "answer-guidance.md"
+GUIDANCE_HEADING = "## Paketets egna svarsråd"
+
+
+def read_guidance(root) -> str | None:
+    """The package's own answer guidance, answer-guidance.md in the package root, added to every topic skill."""
+    from pathlib import Path
+    p = Path(root) / GUIDANCE_FILE
+    if not p.is_file():
+        return None
+    text = p.read_text(encoding="utf-8").strip()
+    return text or None
 
 
 def release_line(release: dict[str, Any] | None) -> str:
@@ -238,7 +277,8 @@ def release_line(release: dict[str, Any] | None) -> str:
             f"{release['built_at'][:10]}. {level}\n")
 
 
-def render(manifest: dict[str, Any], target: str, release: dict[str, Any] | None = None) -> str:
+def render(manifest: dict[str, Any], target: str, release: dict[str, Any] | None = None,
+           guidance: str | None = None) -> str:
     if target not in TARGETS:
         raise ValueError(f"okänt mål {target!r}")
     pid = manifest["id"]
@@ -269,6 +309,8 @@ Utanför täckningen:
 
 {ANSWER_RULES}
 """
+    if guidance:
+        body += f"\n{GUIDANCE_HEADING}\n\n{guidance.strip()}\n"
     return "\n".join(front) + "\n" + body
 
 

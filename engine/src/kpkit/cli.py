@@ -345,9 +345,9 @@ def cmd_progress(args) -> int:
 
 
 def cmd_topic_skill(args) -> int:
-    from .topic_skill import check_text, render
+    from .topic_skill import check_text, read_guidance, render
     pkg, _ = _load(args)
-    text = render(pkg.manifest, args.target)
+    text = render(pkg.manifest, args.target, guidance=read_guidance(pkg.root))
     problems = check_text(text, args.target)
     for p in problems:
         print(f"FEL: {p}", file=sys.stderr)

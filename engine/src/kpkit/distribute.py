@@ -26,7 +26,7 @@ from typing import Any
 from . import __version__
 from .export import DEFAULT_OUT, build_export, write_export
 from .loader import Package, parse_frontmatter
-from .topic_skill import check_text, description_was_shortened, is_shortened, render, size, skill_name
+from .topic_skill import check_text, description_was_shortened, is_shortened, read_guidance, render, size, skill_name
 
 FORMATS = {"copilot": "Copilot-ZIP", "claude-plugin": "Claude Code-plugin", "remote-mcp": "Fjärr-MCP"}
 DELIVERIES = Path("dist") / "leveranser"
@@ -272,7 +272,7 @@ def build_copilot(pkg: Package, export: dict[str, Any], export_path: Path, relea
     d = delivery_dir(pkg, release, "copilot", out)
     name = skill_name(pkg.id)
     stage = d / ".bygg"
-    skill = render(pkg.manifest, "copilot", release)
+    skill = render(pkg.manifest, "copilot", release, read_guidance(pkg.root))
     _write(stage / "SKILL.md", skill)
     # Whether kp had to cut the description, noted when it is built: a description that the package's own
     # distribution.description ends with "…" is not a cut one.
@@ -325,7 +325,7 @@ def build_plugin(pkg: Package, export: dict[str, Any], export_path: Path, releas
         if dist.get(key):
             manifest[key] = dist[key]
     _json(plugin / ".claude-plugin" / "plugin.json", manifest)
-    _write(plugin / "skills" / name / "SKILL.md", render(m, "plugin", release))
+    _write(plugin / "skills" / name / "SKILL.md", render(m, "plugin", release, read_guidance(pkg.root)))
     _json(plugin / ".mcp.json", {"mcpServers": {f"kp-{pkg.id}": plugin_mcp_entry(pkg.id, runner, engine_source, mcp_url, token_env)}})
     (plugin / "data").mkdir(parents=True)
     shutil.copyfile(export_path, plugin / "data" / "knowledge-export.json")
@@ -355,7 +355,7 @@ def build_remote(pkg: Package, export: dict[str, Any], export_path: Path, releas
     base = (url or "${KP_MCP_URL:-http://127.0.0.1:8000}").rstrip("/")
     _json(kit / "connect" / "claude-code.mcp.json", {"mcpServers": {f"kp-{pkg.id}": {
         "type": "http", "url": f"{base}/{pkg.id}/mcp", "headers": {"Authorization": "Bearer ${KP_MCP_TOKEN:-}"}}}})
-    _write(kit / "connect" / "skills" / name / "SKILL.md", render(pkg.manifest, "remote", release))
+    _write(kit / "connect" / "skills" / name / "SKILL.md", render(pkg.manifest, "remote", release, read_guidance(pkg.root)))
     _write(kit / "README.md", REMOTE_README.format(name=name, pid=pkg.id,
                                                    url=url or "https://<er-tjänst>", engine_source=src, **release))
     return _record(d, "remote-mcp", release, "kit", {"url": url})

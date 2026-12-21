@@ -235,6 +235,11 @@ kör kommandot igen. Håll `distribution.description` och `distribution.when_to_
 under 1 024 byte. I Copilot är de det enda som avgör när skillen används. Ändra inte i den utskrivna
 texten. Finns filen redan lämnar du den orörd och säger det.
 
+Har paketet egna råd om hur frågor i ämnet ska besvaras, skriver du dem i `answer-guidance.md` i paketets
+rot. Motorn lägger dem sist i ämnesskillen, under rubriken ”Paketets egna svarsråd”, både här och i alla
+leveranser. Skriv råden kort, utan egen huvudrubrik, och bara sådant som gäller just det här ämnet. Reglerna om
+källor och märkning av egna slutsatser står redan i skillen.
+
 Claude Code skyddar `.claude/`, så skrivningen kräver att användaren godkänner den. Det är avsiktligt,
 eftersom filen installerar en skill. Försök inte ta dig runt spärren på något annat sätt. Om
 skrivningen nekas, till exempel i en körning utan gränssnitt, skriver du ut det färdiga innehållet och
